@@ -106,7 +106,7 @@ const TRAY_RUN = [
   { len: 14, bank: -0.17, shift: 2 },
   { len: 10, nuts: [3, -0.6] },
   { gap: 3, len: 12, rise: -1, arc: 3 },
-  { gap: 3.5, len: 4.5, rust: 1, nuts: [1, 0] }, { len: 4.5, rust: 1, nuts: [1, 0] }, { len: 4.5, rust: 1, nuts: [1, 0] },
+  { gap: 3.5, len: 3, rust: 1, nuts: [1, 0] }, { len: 3, rust: 1 }, { len: 3, rust: 1, nuts: [1, 0] }, { len: 3, rust: 1 }, { len: 3, rust: 1, nuts: [1, 0] },
   { len: 10 },
   { gap: 2.5, len: 12, w: 2.8, rock: 0.3, nuts: [3, 0] },
   { gap: 2.5, len: 12, bank: -0.25, shift: -2.5 },
@@ -125,23 +125,32 @@ const TRAY_RUN = [
 
 // Corner order for one bar of tray: near face a-lo, b-lo, b-hi, a-hi, then the same on the far face.
 const HEX = [0, 1, 2, 0, 2, 3, 5, 4, 7, 5, 7, 6, 3, 2, 6, 3, 6, 7, 0, 5, 1, 0, 4, 5, 0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2];
-const TRAY_COL = { plain: [0x4a4e52, 0x8a9197, 0xb9c0c5], rust: [0x5e3d2b, 0x8a5a3a, 0x9a6238], rock: [0x4a4e52, 0x8a9197, 0xc9a227] };
+const TRAY_COL = { plain: [0x4a4e52, 0x8a9197, 0xb9c0c5], rock: [0x4a4e52, 0x8a9197, 0xc9a227] }, RUST = [0xa5562b, 0x6e3b22];
 function trayGeo(t, r) {
-  const pos = [], col = [], c = new THREE.Color(), hw = t.hw, [deck, rung, rail] = TRAY_COL[t.rust ? 'rust' : t.rock ? 'rock' : 'plain'];
+  const pos = [], col = [], c = new THREE.Color(), hw = t.hw, [deck, rung, rail] = TRAY_COL[t.rock ? 'rock' : 'plain'];
+  // rusty tray is the same steel with blotches of rust, so it is built from small cells that can each take a colour
+  const p1 = r() * 9, p2 = r() * 9, p3 = r() * 9, cells = t.rust ? Math.round(hw * 2 / 0.4) : 1, cw = hw * 2 / cells;
+  const tint = (hex, u, off) => {
+    if (!t.rust) return hex;
+    const z = t.maxZ - u * t.len, x = t.x0 + off, v = Math.sin(x * 1.9 + p1) * Math.sin(z * 1.4 + p2) + 0.6 * Math.sin(x * 0.9 - z * 2.1 + p3);
+    return v > 0.5 ? RUST[1] : v > 0.05 ? RUST[0] : hex;
+  };
   const pt = (u, off, h) => { const z = t.maxZ - u * t.len, x = t.cxAt(z) + off; return [x, t.topAt(x, z) + h, z]; };
   const bar = (a, b, lo, hi, u0, u1, hex) => {
     c.set(hex);
     const p = [pt(u0, a, lo), pt(u0, b, lo), pt(u0, b, hi), pt(u0, a, hi), pt(u1, a, lo), pt(u1, b, lo), pt(u1, b, hi), pt(u1, a, hi)];
     for (const i of HEX) { pos.push(p[i][0], p[i][1], p[i][2]); col.push(c.r, c.g, c.b); }
   };
-  const n = Math.max(2, Math.round(t.len / 2));
+  const n = Math.max(2, Math.round(t.len / (t.rust ? 0.4 : 2)));
   for (let i = 0; i < n; i++) {
-    const u0 = i / n, u1 = (i + 1) / n;
-    bar(-hw, hw, -t.thick, 0, u0, u1, deck);
-    bar(-hw - 0.04, -hw + 0.06, -t.thick, 0.16, u0, u1, rail); bar(hw - 0.06, hw + 0.04, -t.thick, 0.16, u0, u1, rail);
+    const u0 = i / n, u1 = (i + 1) / n, um = (u0 + u1) / 2;
+    for (let j = 0; j < cells; j++) bar(-hw + j * cw, -hw + (j + 1) * cw, -t.thick, 0, u0, u1, tint(deck, um, -hw + (j + 0.5) * cw));
+    bar(-hw - 0.04, -hw + 0.06, -t.thick, 0.16, u0, u1, tint(rail, um, -hw)); bar(hw - 0.06, hw + 0.04, -t.thick, 0.16, u0, u1, tint(rail, um, hw));
   }
   const m = Math.round(t.len / 0.75), d = 0.05 / t.len;
-  for (let i = 1; i < m; i++) if (!t.rust || r() > 0.25) bar(-hw + 0.06, hw - 0.06, 0, 0.03, i / m - d, i / m + d, rung);
+  for (let i = 1; i < m; i++) if (!t.rust || r() > 0.25) for (let j = 0; j < cells; j++) {
+    bar(Math.max(-hw + 0.06, -hw + j * cw), Math.min(hw - 0.06, -hw + (j + 1) * cw), 0, 0.03, i / m - d, i / m + d, tint(rung, i / m, -hw + (j + 0.5) * cw));
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -160,7 +169,7 @@ function ringGeo(sides, R, hole, depth) {
 }
 
 export function buildLevel(scene) {
-  const r = rng(7), solids = [], pickups = [], trays = [], g = new THREE.Group(), DEEP = -20, FALL_AFTER = 0.7;
+  const r = rng(7), solids = [], pickups = [], trays = [], g = new THREE.Group(), DEEP = -20, FALL_AFTER = 0.5;
   scene.add(g);
   const pick = (x, y, z, kind = 0) => pickups.push({ x, y, z, kind, got: false, pop: 0, hid: false });
 
@@ -201,7 +210,7 @@ export function buildLevel(scene) {
   // section 2
   for (const s of TRAY_RUN) {
     const gap = s.gap || 0, z0 = c.z - gap;
-    const t = new Tray({ maxZ: z0, len: s.len, hw: (s.w || 2.4) / 2, x0: c.x, x1: c.x + (s.shift || 0), y0: c.y, y1: c.y + (s.rise || 0), b0: c.b, b1: s.bank || 0, rust: !!s.rust, rock: s.rock || 0 });
+    const t = new Tray({ maxZ: z0, len: s.len, hw: (s.w || 2.4) / 2, x0: c.x, x1: c.x + (s.shift || 0), y0: c.y, y1: c.y + (s.rise || 0), b0: c.b, b1: s.bank || 0, rust: !!s.rust, rock: s.rock || 0, dir: trays.length % 2 ? 1 : -1 });
     const on = (u, side, h) => { const z = z0 - u * s.len, x = t.cxAt(z) + side * t.hw; return [x, t.topAt(x, z) + h, z]; };
     if (s.nuts) for (let k = 0; k < s.nuts[0]; k++) pick(...on((k + 1) / (s.nuts[0] + 1), s.nuts[1], 0.8));
     const top = k => 0.9 + (s.arcH || 1.1) * 4 * k * (1 - k);
@@ -210,7 +219,7 @@ export function buildLevel(scene) {
     else if (s.washer) pick(...on(...s.washer), 1);
     if (t.rock) support(t, z0 - s.len / 2);
     else if (!t.rust) { if (gap || !trays.length) support(t, z0 - 0.5); support(t, z0 - s.len + 0.5); }
-    t.mesh = new THREE.Mesh(trayGeo(t, r), MAT.tray); g.add(t.mesh);
+    t.mesh = new THREE.Mesh(trayGeo(t, rng(500 + trays.length)), MAT.tray); g.add(t.mesh);
     solids.push(t); trays.push(t);
     c.x = t.x1; c.y = t.y1; c.z = t.minZ; c.b = t.b1;
   }
@@ -297,7 +306,12 @@ export function buildLevel(scene) {
       far.position.z = pz; flies.position.y = Math.sin(t * 0.7) * 0.35;
       for (const s of moving) {
         s.mesh.visible = s.drop > -45;
-        shear(s.mesh, s.rock ? s.rb : s.touch > 0 && !s.gone ? Math.sin(t * 70) * 0.02 : 0, s.x0, s.drop);
+        let b = 0, dy = s.drop;
+        if (s.rock) b = s.rb;
+        else if (s.gone) b = s.dir * Math.min(0.5, -s.drop * 0.07);
+        else if (s.touch >= 0) { const a = 0.04 + 0.06 * s.touch / FALL_AFTER; b = Math.sin(t * 75) * a; dy = Math.sin(t * 97) * a * 0.5; }
+        else if (pz - s.maxZ < 7 && pz > s.minZ) b = Math.sin(t * 60 + s.maxZ) * 0.018;
+        shear(s.mesh, b, s.x0, dy);
       }
       for (const p of pickups) {
         let k = 1, y = p.y + Math.sin(t * 2.4 + p.z) * 0.07;
