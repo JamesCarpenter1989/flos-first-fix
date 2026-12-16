@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Flo's First Fix</title>
-<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, along tilting cable tray above a ruined jungle, swinging from channel trapezes, crossing wire basket bridges between ruined towers, jumping sparking cables, smashing crates and collecting hex nuts and washers on the way to the finish arch. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard. Stage 4 build: the tray run, the trapeze canopy and the basket bridges.">
+<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, through an overgrown depot: along tilting cable tray above a ruined jungle, swinging from channel trapezes, crossing wire basket bridges between ruined towers, jumping sparking cables and smashing crates, then running towards the screen from a runaway cable drum to the Armaflo van. Collect 120 hex nuts, 12 washers and a hidden gold beam clamp. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard. Stage 5 build: all five sections of level 1.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -28,6 +28,7 @@ body.play #hud{display:block}
 .bar{width:120px;height:6px;background:rgba(255,255,255,.3);border-radius:3px;overflow:hidden}
 #hBar{width:0;height:6px;background:#ED721A;border-radius:3px}
 #hLives{font-size:18px}
+.clamp{width:13px;height:13px;border-radius:3px;background:#f2c230;border:2px solid #fff}
 #bPause{pointer-events:auto;width:44px;height:44px;padding:0;border:0;border-radius:10px;background:rgba(0,4,33,.72);display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
 #bPause i{width:5px;height:16px;background:#fff;border-radius:1px}
 @media (max-width:620px){.hc{top:calc(66px + env(safe-area-inset-top))}}
@@ -53,18 +54,20 @@ body:not(.touch) #toast{bottom:52px;max-width:92vw}
 #fade{position:fixed;inset:0;background:#000421;opacity:0;transition:opacity .25s;pointer-events:none}
 #fade.on{opacity:1}
 #fade.zap{background:#C0D1E4}
-#start{position:fixed;inset:0;background:#024892;display:flex;align-items:center;justify-content:center;padding:56px 24px 20px;overflow:auto}
-#tab{position:absolute;top:0;left:calc(28px + env(safe-area-inset-left));height:44px;min-width:128px;background:#ED721A;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:19px;letter-spacing:.06em}
-#tab img{height:44px;display:block}
-#card{width:100%;max-width:520px;display:flex;flex-direction:column;gap:12px}
+#start{position:fixed;inset:0;background:#1f3326;overflow:hidden}
+#art{position:absolute;inset:0;width:100%;height:100%}
+#tab{position:absolute;top:0;left:0;height:46px;min-width:132px;padding-left:env(safe-area-inset-left);background:#ED721A;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:20px;letter-spacing:.06em}
+#tab img{height:46px;display:block}
+#card{position:absolute;left:calc(48px + env(safe-area-inset-left));top:50%;transform:translateY(-52%);width:min(410px,calc(100vw - 72px));display:flex;flex-direction:column;gap:13px}
 .line{width:40px;height:1.3px;background:#ED721A}
-h1{margin:0;font-weight:600;font-size:clamp(30px,6vw,46px);line-height:1}
+h1{margin:0;font-weight:600;font-size:clamp(34px,7vw,52px);line-height:1}
 .sub{margin:0;color:#C0D1E4;font-size:15px;line-height:1.4}
-.how{margin:0;padding:12px 14px 12px 32px;background:#005CA9;border-radius:12px;font-size:14px;line-height:1.55}
-.how.t,body.touch .how.k{display:none}
-body.touch .how.t{display:block}
-#playCp,#playSkip{height:52px}
-#play{height:52px;padding:0 40px;border:0;border-radius:12px;background:#ED721A;color:#fff;font:600 18px Inter,system-ui,sans-serif;cursor:pointer}
+#play{height:52px;padding:0 34px;border:0;border-radius:12px;background:#ED721A;color:#fff;font:600 18px Inter,system-ui,sans-serif;letter-spacing:-.02em;cursor:pointer}
+.lvl{height:52px;padding:0 18px;border:2px solid #C0D1E4;border-radius:12px;background:rgba(0,4,33,.35);display:flex;align-items:center;font-weight:600;font-size:15px;white-space:nowrap}
+#foot{position:absolute;left:calc(48px + env(safe-area-inset-left));right:16px;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:4px 18px;color:#C0D1E4;font-size:12px}
+@media (orientation:portrait){#art{opacity:.4}#card{left:24px}#foot{left:24px}}
+@media (max-height:360px){#card{gap:9px;transform:translateY(-46%)}.sub{font-size:13px}#play,.lvl{height:46px}}
+@media (max-width:720px) and (orientation:landscape){.sub{max-width:285px}}
 #panel{position:fixed;inset:0;background:rgba(0,4,33,.8);display:flex;align-items:center;justify-content:center;padding:20px}
 [hidden]{display:none!important}
 .box{width:100%;max-width:420px;background:#024892;border-radius:14px;padding:22px 24px;display:flex;flex-direction:column;gap:12px}
@@ -72,6 +75,7 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
 .go{height:48px;padding:0 26px;border:0;border-radius:12px;background:#ED721A;color:#fff;font:600 16px Inter,system-ui,sans-serif;letter-spacing:-.02em;cursor:pointer}
 .go.alt{background:#005CA9}
+.go.sm{height:40px;padding:0 16px;font-size:14px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -81,6 +85,7 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
   <div class="hl">
     <div class="pill"><svg width="22" height="22" viewBox="-12 -12 24 24" aria-hidden="true"><polygon points="11,0 5.5,9.5 -5.5,9.5 -11,0 -5.5,-9.5 5.5,-9.5" fill="#d9dde2" stroke="#7d848c" stroke-width="1.5"/><circle r="4.5" fill="#5b6168"/></svg><b class="big" id="hNuts">0</b><span class="s">/ 120</span></div>
     <div class="pill"><span class="ring"></span><b id="hWash">0</b><span class="s">washers</span></div>
+    <div class="pill" id="hGold" hidden title="Gold beam clamp found"><span class="clamp" role="img" aria-label="Gold beam clamp found"></span></div>
   </div>
   <div class="hc">
     <div class="pill big" id="hTime">0:00</div>
@@ -111,15 +116,53 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
   </div>
 </div>
 <div id="start">
+  <svg id="art" viewBox="0 0 844 390" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="tsky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#024892"/><stop offset="0.75" stop-color="#3e5a52"/><stop offset="1" stop-color="#b7834c"/></linearGradient>
+      <symbol id="foxfront" viewBox="-60 -90 120 180">
+        <path d="M-22 40 C-60 40 -66 0 -50 -12 C-50 10 -40 24 -20 26 Z" fill="#e67a2e"/><path d="M-50 -12 C-58 -4 -60 6 -58 12 C-54 2 -52 -4 -46 -10 Z" fill="#fff"/>
+        <rect x="-18" y="40" width="14" height="30" rx="4" fill="#6b5a3c"/><rect x="4" y="40" width="14" height="30" rx="4" fill="#6b5a3c"/>
+        <rect x="-22" y="66" width="20" height="14" rx="5" fill="#3b2b20"/><rect x="2" y="66" width="20" height="14" rx="5" fill="#3b2b20"/>
+        <path d="M-24 4 L-40 30" stroke="#e67a2e" stroke-width="10" stroke-linecap="round"/><path d="M24 4 L42 -14" stroke="#e67a2e" stroke-width="10" stroke-linecap="round"/>
+        <circle cx="-41" cy="32" r="7" fill="#3a2418"/><circle cx="44" cy="-16" r="7" fill="#3a2418"/>
+        <rect x="-25" y="-4" width="50" height="50" rx="12" fill="#024892"/>
+        <rect x="-21" y="8" width="42" height="11" rx="1.5" fill="#ED721A"/>
+        <text x="0" y="16.5" text-anchor="middle" font-family="Inter, sans-serif" font-weight="600" font-size="6.6" fill="#fff" letter-spacing="0.2">ARMAFLO</text>
+        <path d="M-22 -50 L-30 -86 L-4 -60 Z" fill="#e67a2e"/><path d="M22 -50 L30 -86 L4 -60 Z" fill="#e67a2e"/>
+        <path d="M-28 -78 L-30 -86 L-22 -72 Z" fill="#3a2418"/><path d="M28 -78 L30 -86 L22 -72 Z" fill="#3a2418"/>
+        <ellipse cy="-30" rx="32" ry="27" fill="#e67a2e"/>
+        <path d="M-32 -26 Q-20 -6 0 -6 Q20 -6 32 -26 Q20 -14 0 -16 Q-20 -14 -32 -26 Z" fill="#fff"/>
+        <ellipse cy="-14" rx="13" ry="9" fill="#fff"/>
+        <ellipse cx="-11" cy="-33" rx="7" ry="9" fill="#fff"/><ellipse cx="11" cy="-33" rx="7" ry="9" fill="#fff"/>
+        <circle cx="-9" cy="-32" r="4" fill="#2e6b3a"/><circle cx="9" cy="-32" r="4" fill="#2e6b3a"/><circle cx="-9" cy="-32" r="1.8" fill="#000"/><circle cx="9" cy="-32" r="1.8" fill="#000"/>
+        <path d="M-18 -44 L-5 -41 M18 -44 L5 -41" stroke="#3a2418" stroke-width="2.5" stroke-linecap="round"/>
+        <ellipse cy="-21" rx="4" ry="3" fill="#1a1210"/>
+        <path d="M-9 -13 Q0 -5 10 -14" stroke="#3a2418" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <rect x="-32" y="-52" width="64" height="5" rx="2" fill="#2c2a28"/>
+        <circle cx="-11" cy="-51" r="7" fill="#f2b84b" stroke="#2c2a28" stroke-width="3"/><circle cx="11" cy="-51" r="7" fill="#f2b84b" stroke="#2c2a28" stroke-width="3"/>
+      </symbol>
+    </defs>
+    <rect x="-900" width="1744" height="390" fill="url(#tsky)"/>
+    <path d="M-900 280 L0 280 Q120 230 240 270 Q360 225 480 265 Q620 220 844 260 L844 390 L-900 390 Z" fill="#1f3326"/>
+    <rect x="470" y="120" width="40" height="170" fill="#4a4c4a"/><path d="M470 120 L486 104 L510 124 Z" fill="#4a4c4a"/>
+    <rect x="760" y="80" width="46" height="210" fill="#4a4c4a"/>
+    <path d="M490 120 Q500 170 484 230 M780 80 Q792 150 772 220" stroke="#4d7a3a" stroke-width="5" fill="none"/>
+    <rect x="520" y="60" width="290" height="12" fill="#575a5e" transform="rotate(-3 665 66)"/>
+    <line x1="560" y1="66" x2="560" y2="128" stroke="#9aa2a8" stroke-width="3"/><line x1="760" y1="58" x2="760" y2="128" stroke="#9aa2a8" stroke-width="3"/>
+    <rect x="540" y="124" width="240" height="13" fill="#a9b0b5" stroke="#6f767c" stroke-width="1.5"/>
+    <path d="M556 130.5 h10 M590 130.5 h10 M624 130.5 h10 M658 130.5 h10 M692 130.5 h10 M726 130.5 h10 M756 130.5 h10" stroke="#5b6168" stroke-width="4" stroke-linecap="round"/>
+    <polygon points="430,390 844,390 844,330 520,300" fill="#3a3c3f"/><path d="M430 390 L520 300 M844 330 L520 300" stroke="#b9c0c5" stroke-width="7"/>
+    <use href="#foxfront" x="560" y="84" width="200" height="300"/>
+  </svg>
   <div id="tab">ARMAFLO</div>
   <div id="card">
     <div class="line"></div>
     <h1>Flo's First Fix</h1>
-    <p class="sub">Stage 4 – the basket bridges. Collect hex nuts and get Flo to the finish arch.</p>
-    <ul class="how t"><li>Left thumb anywhere on the left side to move</li><li>Jump, then tap again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li><li>Trapezes: hold Grab and Flo leaps for the bar when it glows. Let go to fly to the next one</li><li>Spin smashes crates. Jump sparking cables, and wait for hanging ones to stop</li></ul>
-    <ul class="how k"><li>Arrow keys or W A S D to move</li><li>Space to jump, then again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li><li>Trapezes: hold G and Flo leaps for the bar when it glows. Let go to fly to the next one</li><li>E spins and smashes crates. Jump sparking cables, and wait for hanging ones to stop</li><li>P to pause, R to restart</li></ul>
-    <div class="row"><button id="play" autofocus>Play</button><button class="go alt" id="playCp" hidden></button><button class="go alt" id="playSkip"></button></div>
+    <p class="sub">The jungle took the depot. Flo's taking it back, one trapeze at a time.</p>
+    <div class="row"><button id="play" autofocus>Play</button><span class="lvl">Level 1 – Overgrown depot</span></div>
+    <div class="row"><button class="go alt sm" id="playCp" hidden></button><button class="go alt sm" id="playSkip"></button></div>
   </div>
+  <div id="foot"><span id="best" hidden></span><span>Supply certainty during first-fix M&amp;E</span></div>
 </div>
 <script>/*BUNDLE*/</script>
 </body>

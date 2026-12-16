@@ -13,7 +13,7 @@ function add(parent, geo, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
   return m;
 }
 
-function logoTexture(src) {
+export function logoTexture(src) {
   const W = 384, H = 128, c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d'), tex = new THREE.CanvasTexture(c);

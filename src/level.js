@@ -1,5 +1,6 @@
 // The course: surfaces Flo can stand on (solids), pick-ups, and the jungle around them.
 import * as THREE from 'three';
+import { logoTexture } from './flo.js';
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -23,26 +24,32 @@ const MAT = {
   zap: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
   beam: mat(0x575a5e), rod: new THREE.MeshLambertMaterial({ color: 0xffffff }), cp: mat(0xed721a),
   glow: new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.5, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
+  gold: mat(0xf2c230, { emissive: 0x8a6400 }), wood: mat(0x9a6b3a), van: mat(0xf2f4f5), blue: mat(0x024892), glass: mat(0x1b2733), lamp: new THREE.MeshBasicMaterial({ color: 0xfff1c4 }),
+  dark: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false }),
 };
 const BOX = new THREE.BoxGeometry(1, 1, 1), ICO = new THREE.IcosahedronGeometry(1, 1);
-const CYL = new THREE.CylinderGeometry(0.6, 1, 1, 7), CONE = new THREE.ConeGeometry(1, 1, 5);
+const CYL = new THREE.CylinderGeometry(0.6, 1, 1, 7), CONE = new THREE.ConeGeometry(1, 1, 5), WHEEL = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
 
 // Static scenery is collected here and drawn as one instanced mesh per shape and material.
-const batches = new Map(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+// Leaves and tree trunks are most of the triangles in the level, so those are split into chunks along the course, CHUNK metres each: flush() hands the chunks back, and only the ones near Flo are drawn.
+const CHUNK = 260, batches = new Map(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 function put(geo, m, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) {
-  const k = geo.uuid + m.uuid;
+  const ch = geo === ICO || geo === CYL ? Math.floor(-z / CHUNK) : null, k = geo.uuid + m.uuid + ch;
   let b = batches.get(k);
-  if (!b) batches.set(k, b = { geo, m, a: [] });
+  if (!b) batches.set(k, b = { geo, m, a: [], ch });
   b.a.push(new THREE.Matrix4().compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz)));
 }
 const box = (m, x, y, z, sx, sy, sz, rx, ry, rz) => put(BOX, m, x, y, z, sx, sy, sz, rx, ry, rz);
 function flush(parent) {
+  const chunks = [];
   for (const b of batches.values()) {
     const im = new THREE.InstancedMesh(b.geo, b.m, b.a.length);
     b.a.forEach((mm, i) => im.setMatrixAt(i, mm));
     im.frustumCulled = false; parent.add(im);
+    if (b.ch !== null) { im.userData.z = -(b.ch + 0.5) * CHUNK; chunks.push(im); }
   }
   batches.clear();
+  return chunks;
 }
 
 function bannerTexture(text) {
@@ -104,21 +111,21 @@ class Trapeze {
   }
 }
 
-// Section 1 stand-in: the stage 1 test track, until the real Depot gate is built.
+// Section 1, the Depot gate: the overgrown yard, where running, jumping, Spin and the double jump are learnt.
 // x = centre, y = top, z = near edge, len runs into the screen (-z), w = width, t = thickness, nuts = hex nuts along it.
+// crates: [how far along 0..1, metres right of centre, hex nuts inside] for each crate. arc = nuts over the gap before it.
+// tips: [how far along 0..1, message] for each message. {move}, {jump} and {spin} become the right words for touch or keyboard.
+// The 20 nuts of this section are the ones along the slabs, over the gap and inside the crates.
 const DEPOT = [
-  { x: 0, y: 0, z: 6, len: 20, w: 7, nuts: 4 },
-  { x: 0, y: 0, z: -16.5, len: 12, w: 5, nuts: 3 },
-  { x: 0, y: 0, z: -31.5, len: 8, w: 4, nuts: 2 },
-  { x: 0, y: 0.9, z: -39.5, len: 5, w: 4, t: 1.5 },
-  { x: 0, y: 1.8, z: -44.5, len: 8, w: 4, t: 2.4, nuts: 2 },
-  { x: -3, y: 1.0, z: -55.5, len: 8, w: 3.5, nuts: 2 },
-  { x: 3, y: 1.0, z: -66, len: 8, w: 3.5, nuts: 2 },
-  { x: 0, y: 1.0, z: -77, len: 14, w: 1.4, t: 0.35, steel: true, nuts: 3 },
-  { x: 0, y: 3.3, z: -91, len: 8, w: 5, t: 3.0 },
-  { x: -1.5, y: 2.6, z: -102, len: 4.5, w: 3, t: 0.5, steel: true },
-  { x: 1.5, y: 1.8, z: -109.5, len: 4.5, w: 3, t: 0.5, steel: true },
-  { x: 0, y: 1.0, z: -117, len: 12, w: 7, nuts: 2 },
+  { x: 0, y: 0, z: 6, len: 22, w: 7, nuts: 4, tips: [[0.1, '{move} to run. Collect the hex nuts.'], [0.7, '{jump} to clear the gap']] },   // through the gate, then the first gap
+  { x: 0, y: 0, z: -18.5, len: 14, w: 5, nuts: 2, crates: [[0.86, 0, 2]], tips: [[0.3, '{spin} smashes crates']] },                       // the first crate
+  { x: 0, y: 0.9, z: -32.5, len: 6, w: 5, t: 1.7 },                                                                                        // a step up
+  { x: 0, y: 1.8, z: -38.5, len: 12, w: 4.4, t: 2.6, crates: [[0.6, -1.4, 2], [0.6, 0, 2], [0.6, 1.4, 2]] },                              // another, and a row of crates right across
+  { x: 0, y: 1.8, z: -55, len: 9, w: 4.4, t: 2.6, arc: 2, tips: [[0.15, '{jump} again in the air for a double jump']] },                  // a wider gap, then a wall too high for one jump
+  { x: 0, y: 4.1, z: -64, len: 8, w: 5, t: 3.1, nuts: 2 },
+  { x: -1.5, y: 3.2, z: -74.5, len: 4.5, w: 3, t: 0.5, steel: true },
+  { x: 1.5, y: 2.2, z: -81.5, len: 4.5, w: 3, t: 0.5, steel: true },
+  { x: 0, y: 1.2, z: -88.5, len: 12, w: 7, nuts: 2 },
 ];
 
 // Section 2, the tray run. Each piece starts where the one before ended, after `gap` metres of nothing.
@@ -183,10 +190,31 @@ const BRIDGES = [
   { len: 26, w: 1.2, sag: 0.8, shift: -2.5, low: [0.3, 0.72], nuts: [2, 0] },
   { tower: 8, crates: [[0.55, 0, 2]] },
   { len: 18, w: 1.8, rock: 0.15, nuts: [2, 0] },
-  { tower: 7, w: 5 },
+  { tower: 7, w: 5, clamp: -1 },
   { len: 30, sag: 0.8, low: [0.25, 0.8], zap: [0.53], washer: [0.8, 0, 1.7], nuts: [2, 0] },
   { tower: 16, w: 7 },
 ];
+
+// Section 5, the drum chase: an old service road running down from the last tower to the yard where the van is parked.
+// A cable drum drops off its gantry behind Flo, the camera swings round to face him, and he runs towards the screen with the drum after him.
+// Each item is a length of road starting where the one before ended, with the same fields as a tray piece (gap, len, rise, shift, nuts, arc, washer) and w = 4.6 unless given.
+// crates: [how far along 0..1, metres right of centre, hex nuts inside]. The drum smashes any crate Flo leaves standing, and the nuts inside stay where they were.
+// yard: the flat yard at the end, this long. Keep the first piece long and empty: that is where he finds out which way to run.
+const CHASE = [
+  { len: 34, rise: -1.2, nuts: [3, 0] },
+  { gap: 3, len: 22, rise: -0.6, arc: 2, crates: [[0.6, 0, 2]] },
+  { len: 24, rise: -1.2, shift: 2, nuts: [3, 0.4] },
+  { gap: 3.5, len: 20, washer: 1, crates: [[0.6, -1.5, 0], [0.6, 0, 2], [0.6, 1.5, 0]] },
+  { len: 22, rise: -1.2, shift: -2.5, nuts: [3, -0.4] },
+  { gap: 3, len: 9 },
+  { gap: 3, len: 9, washer: 1 },
+  { gap: 3, len: 20, rise: -0.8, arc: 1, crates: [[0.55, -1.2, 2], [0.55, 1.2, 0]] },
+  { len: 22, rise: -1, shift: 1.5, nuts: [2, 0], washer: [0.8, -0.7, 0.8], crates: [[0.5, 1.5, 0]] },
+  { yard: 34, w: 10 },
+];
+const DRUM_R = 1.7, DRUM_HW = 1.8;                                    // the drum: its radius and half its width
+const DRUM_V = 7.2, DRUM_GAP = 5.5, DRUM_MIN = 6, DRUM_MAX = 9.6;     // it rolls at DRUM_V when it is DRUM_GAP metres behind Flo and 0.35 faster for every metre more, never outside MIN to MAX. He runs at 8.2, so flat out he holds it about 8.4 m behind
+const DRUM_BACK = 16;                                                 // after it gets him, or he falls, it is put back this far behind him
 
 // One geometry from a list of plain boxes: [x, y, z, size x, size y, size z, colour].
 function boxesGeo(list) {
@@ -262,6 +290,50 @@ function basketGeo(t) {
   return geo();
 }
 
+function roadGeo(t, edge) {
+  const { bar, geo } = bars(t), hw = t.hw, n = Math.max(2, Math.round(t.len / 2)), e = 0.5 / t.len;
+  for (let i = 0; i < n; i++) {
+    const u0 = i / n, u1 = (i + 1) / n;
+    bar(-hw, hw, -t.thick, 0, u0, u1, i % 2 ? 0x8a877c : 0x9a968a);
+    for (const x of [-hw, hw - 0.2]) bar(x, x + 0.2, 0, 0.12, u0, u1, 0x6b6a60);
+    if (i % 2) bar(-0.08, 0.08, 0, 0.012, u0 + 0.25 / n, u1 - 0.25 / n, 0xb9b39c);
+  }
+  if (edge) bar(-hw + 0.2, hw - 0.2, 0, 0.015, 1 - e, 1 - e * 0.2, 0xc9a227);
+  return geo();
+}
+
+// One geometry from several shapes: [geometry, matrix, colours, wedges]. With more than one colour they go round the X axis in that many wedges (the drum's planks).
+function merge(parts) {
+  const pos = [], col = [], c = new THREE.Color(), v = new THREE.Vector3();
+  for (const [src, m, cols, wedges = 1] of parts) {
+    const a = src.toNonIndexed().attributes.position;
+    for (let i = 0; i < a.count; i += 3) {
+      let y = 0, z = 0;
+      for (let k = 0; k < 3; k++) { v.fromBufferAttribute(a, i + k).applyMatrix4(m); pos.push(v.x, v.y, v.z); y += v.y; z += v.z; }
+      c.set(cols[Math.floor((Math.atan2(y, z) / (Math.PI * 2) + 0.5) * wedges) % cols.length]);
+      for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+// The runaway cable drum, lying along X: two timber flanges with the black cable wound between them turn by turn, and the few timber battens it has not yet lost.
+// Seen from in front it is an H on its side, and the battens and the planks of the flanges show it turning.
+function drumGeo() {
+  const onX = x => new THREE.Matrix4().makeTranslation(x, 0, 0).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)), cyl = (r, l, n) => new THREE.CylinderGeometry(r, r, l, n);
+  const parts = [[cyl(0.2, 3.9, 8), onX(0), [0x9aa2a8]]];
+  for (const sx of [-1, 1]) parts.push([cyl(DRUM_R, 0.24, 24), onX(sx * (DRUM_HW - 0.12)), [0xc49a62, 0x8f6a3a], 12], [cyl(0.62, 0.06, 12), onX(sx * DRUM_HW), [0x024892]]);
+  for (let k = 0; k < 12; k++) parts.push([cyl(1.22 - (k % 2) * 0.05, 0.26, 18), onX(-1.43 + k * 0.26), [k % 2 ? 0x1c1d20 : 0x2b2d32]]);
+  for (const k of [0, 3, 7, 12, 16]) {
+    const m = new THREE.Matrix4().makeRotationX(k / 20 * Math.PI * 2).multiply(new THREE.Matrix4().makeTranslation(0, 1.6, 0)).multiply(new THREE.Matrix4().makeScale(3.14, 0.09, 0.42));
+    parts.push([BOX, m, [[0xb98a52, 0xa37843, 0xc49a62][k % 3]]]);
+  }
+  return merge(parts);
+}
+
 // A flat hex nut or washer shape, standing on edge so it spins like a coin.
 function ringGeo(sides, R, hole, depth) {
   const sh = new THREE.Shape(), h = new THREE.Path();
@@ -272,11 +344,13 @@ function ringGeo(sides, R, hole, depth) {
   return geo;
 }
 
-export function buildLevel(scene) {
-  const r = rng(7), solids = [], pickups = [], trays = [], sparks = [], crates = [], g = new THREE.Group(), DEEP = -20, FALL_AFTER = 0.5;
+export function buildLevel(scene, logo) {
+  const r = rng(7), solids = [], pickups = [], trays = [], sparks = [], crates = [], tips = [], keep = [], g = new THREE.Group(), DEEP = -20, FALL_AFTER = 0.5;
+  const logoTex = logoTexture(logo);
   const CRATE = 1.1, ZAP_PER = 2.8, ZAP_ON = 1.2, ZAP_WARN = 0.6;   // crate size; hanging cables are live for ZAP_ON seconds in every ZAP_PER, after ZAP_WARN seconds of flicker
   scene.add(g);
-  const pick = (x, y, z, kind = 0) => pickups.push({ x, y, z, kind, got: false, pop: 0, hid: false });
+  const pick = (x, y, z, kind = 0) => pickups.push({ x, y, z, kind, got: false, pop: 0, hid: false });   // kind 0 = hex nut, 1 = washer, 2 = the gold beam clamp
+  const blob = (x, y, z, s) => put(ICO, MAT.leaf[r() * MAT.leaf.length | 0], x, y, z, s * (0.85 + r() * 0.3), s * (0.6 + r() * 0.3), s * (0.85 + r() * 0.3), r() * 3, r() * 3, r() * 3);
 
   function slab(s, i, stripe) {
     const t = s.t || 0.8, zc = s.z - s.len / 2, under = s.y - t;
@@ -307,26 +381,41 @@ export function buildLevel(scene) {
     box(MAT.steel, x, y - 0.06, z, t.hw * 2 + 0.5, 0.1, 0.18, 0, 0, Math.atan(t.bankAt(z)));
   }
 
-  // section 1
-  DEPOT.forEach((s, i) => slab(s, i, i < DEPOT.length - 1));
+  // section 1: the depot yard. The gate stands between two stretches of ruined wall.
+  DEPOT.forEach((s, i) => {
+    const p = DEPOT[i - 1];
+    slab(s, i, i < DEPOT.length - 1);
+    for (const [u, dx, n] of s.crates || []) crate(s.x + dx, s.y, s.z - u * s.len, n);
+    for (const [u, text] of s.tips || []) tips.push({ z: s.z - u * s.len, text, on: false });
+    for (let k = 0; k < (s.arc || 0); k++) { const f = (k + 1) / (s.arc + 1), z0 = p.z - p.len; pick(p.x + (s.x - p.x) * f, Math.max(p.y, s.y) + 0.9 + 4.4 * f * (1 - f), z0 + (s.z - z0) * f); }
+  });
+  arch(0, 0, -8, 'Depot gate');
+  for (const sx of [-1, 1]) {
+    [[4.5, 2, 3.6], [6.7, 2.4, 2.5], [9.2, 2.6, 1.3]].forEach(([x, w, h], k) => box(MAT.ruin[k % 2], sx * x, (h + DEEP) / 2, -8, w, h - DEEP, 0.9));
+    box(MAT.rust, sx * 3.75, 1.2, -8.6, 0.08, 2.4, 0.08, 0, 0, sx * 0.12);   // what is left of the gate
+    for (let k = 0; k < 2; k++) { const vl = 1 + r() * 1.6; box(MAT.vine, sx * (4 + r() * 3), 3.4 - k * 1.1 - vl / 2, -7.52, 0.14, vl, 0.06); }
+    blob(sx * 6.4, sx > 0 ? 2.9 : 2.2, -8, 1.3);
+  }
   const D = DEPOT[DEPOT.length - 1], c = { x: D.x, y: D.y, z: D.z - D.len, b: 0 };
   arch(D.x, D.y, D.z - 7, 'Tray run');
   const z1 = c.z;
 
   // one length of tray, or of basket, starting where the last piece ended. propEnd = hold up its far end as well (the next piece starts after a gap).
-  function piece(s, basket, propEnd) {
+  function piece(s, basket, propEnd, road) {
     const gap = s.gap || 0, z0 = c.z - gap;
-    const t = new Tray({ maxZ: z0, len: s.len, hw: (s.w || (basket ? 1.5 : 2.4)) / 2, x0: c.x, x1: c.x + (s.shift || 0), y0: c.y, y1: c.y + (s.rise || 0), b0: c.b, b1: s.bank || 0, sag: s.sag || 0, basket: !!basket, rust: !!s.rust, rock: s.rock || 0, dir: trays.length % 2 ? 1 : -1 });
+    const t = new Tray({ maxZ: z0, len: s.len, hw: (s.w || (road ? 4.6 : basket ? 1.5 : 2.4)) / 2, x0: c.x, x1: c.x + (s.shift || 0), y0: c.y, y1: c.y + (s.rise || 0), b0: c.b, b1: s.bank || 0, sag: s.sag || 0, basket: !!basket, road: !!road, thick: road ? 0.45 : 0.12, rust: !!s.rust, rock: s.rock || 0, dir: trays.length % 2 ? 1 : -1 });
     const on = (u, side, h) => { const z = z0 - u * s.len, x = t.cxAt(z) + side * t.hw; return [x, t.topAt(x, z) + h, z]; };
     if (s.nuts) for (let k = 0; k < s.nuts[0]; k++) pick(...on((k + 1) / (s.nuts[0] + 1), s.nuts[1], 0.8));
     const top = k => 0.9 + (s.arcH || 1.1) * 4 * k * (1 - k);
     for (let k = 0; k < (s.arc || 0); k++) { const f = (k + 1) / (s.arc + 1); pick(c.x, c.y + top(f), c.z - gap * f); }
     if (s.washer === 1) pick(c.x, c.y + top(0.5) + 0.9, c.z - gap / 2, 1);
     else if (s.washer) pick(...on(...s.washer), 1);
-    if (t.rock) support(t, z0 - s.len / 2);
+    if (road) for (const z of [z0 - 1.2, z0 - s.len + 1.2]) { const x = t.cxAt(z), y = t.topAt(x, z) - t.thick; box(MAT.col, x, (y + DEEP) / 2, z, 1.3, y - DEEP, 1.3); }
+    else if (t.rock) support(t, z0 - s.len / 2);
     else if (basket) { if (gap) support(t, z0 - 0.4); if (propEnd) support(t, z0 - s.len + 0.4); }
     else if (!t.rust) { if (gap || !trays.length) support(t, z0 - 0.5); support(t, z0 - s.len + 0.5); }
-    t.mesh = new THREE.Mesh(basket ? basketGeo(t) : trayGeo(t, rng(500 + trays.length)), MAT.tray); g.add(t.mesh);
+    t.mesh = new THREE.Mesh(road ? roadGeo(t, propEnd) : basket ? basketGeo(t) : trayGeo(t, rng(500 + trays.length)), MAT.tray); g.add(t.mesh);
+    for (const [u, dx, n] of s.crates || []) { const z = z0 - u * s.len, x = t.cxAt(z) + dx; crate(x, t.topAt(x, z), z, n).chase = !!road; }
     for (const u of s.low || []) spark(t, u, 0);
     for (const u of s.zap || []) spark(t, u, 1);
     solids.push(t); trays.push(t);
@@ -353,15 +442,15 @@ export function buildLevel(scene) {
   // A crate of loose fixings: solid until Flo's spin smashes it, then the n hex nuts inside are his.
   function crate(x, y, z, n) {
     const s = Object.assign(new Slab(x, y + CRATE, z + CRATE / 2, CRATE, CRATE, CRATE), { crate: true, safe: false, gone: false, base: y, cz: z, picks: [] });
-    for (let k = 0; k < n; k++) { pick(x + (k - (n - 1) / 2) * 0.5, y + 1, z); s.picks.push(Object.assign(pickups[pickups.length - 1], { box: s })); }
+    for (let k = 0; k < n; k++) { pick(x + (k - (n - 1) / 2) * 0.5, y + 1, z); s.picks.push(Object.assign(pickups[pickups.length - 1], { box: s, home: s })); }
     solids.push(s); crates.push(s);
+    return s;
   }
 
   // section 2
   for (const s of TRAY_RUN) piece(s);
 
   // the tray run ends on a slab, where the canopy starts
-  const blob = (x, y, z, s) => put(ICO, MAT.leaf[r() * MAT.leaf.length | 0], x, y, z, s * (0.85 + r() * 0.3), s * (0.6 + r() * 0.3), s * (0.85 + r() * 0.3), r() * 3, r() * 3, r() * 3);
   // This slab is a checkpoint (two orange posts mark it). Its arch is tall, so the banner sits above the camera's line of sight to the first trapeze.
   slab({ x: c.x, y: c.y, z: c.z, len: 16, w: 7 }, 1, true);
   const z2 = c.z - 5, checkpoints = [{ z: c.z - 1, spawn: { x: c.x, y: c.y, z: c.z - 3 }, name: 'the trapeze canopy' }];
@@ -377,7 +466,7 @@ export function buildLevel(scene) {
     for (const sx of [-1, 1]) { const vl = 1 + r() * 2.5; box(MAT.vine, t.px + sx * (1.8 + r() * 2.4), t.py - vl / 2, t.pz + 0.21, 0.12, vl, 0.05); }
     blob(t.px + (r() < 0.5 ? -1 : 1) * (2.6 + r() * 2), t.py + 0.8, t.pz, 1.1 + r() * 0.7);
   }
-  const traps = [], tips = [], route = [];
+  const traps = [], route = [];
   CANOPY.forEach((s, i) => {
     c.x += s.shift || 0; c.y += s.rise || 0;
     if (s.trap) {
@@ -420,27 +509,91 @@ export function buildLevel(scene) {
   arch(c.x, c.y, z3, 'Basket bridges', 6);
   crate(c.x, c.y, c.z + 2.5, 2);
   c.b = 0;
+  // The hidden gold beam clamp. A ruined wall runs along one edge of a tower (side -1 = left); through the doorway in it a steel plank leads out to a ledge among the leaves.
+  function branch(x, y, z, w, side) {
+    const ex = x + side * w / 2, wx = ex - side * 0.2, lx = ex + side * 8.4, mark = () => Object.assign(solids[solids.length - 1], { side: true });
+    for (const [z0, len] of [[z, 2.3], [z - 4.7, 2.3]]) {
+      box(MAT.ruin[1], wx, y + 1.3, z0 - len / 2, 0.4, 2.6, len);
+      solids.push(Object.assign(new Slab(wx, y + 2.6, z0, len, 0.4, 2.6), { side: true, safe: false }));
+    }
+    box(MAT.ruin[0], wx, y + 2.45, z - 3.5, 0.4, 0.3, 2.4);   // the lintel over the doorway, with vines hanging from it
+    for (const dz of [-0.95, 0.9]) box(MAT.vine, wx - side * 0.22, y + 1.85, z - 3.5 + dz, 0.05, 0.9, 0.13);
+    slab({ x: ex + side * 3.5, y, z: z - 2.95, len: 1.1, w: 7, t: 0.22, steel: true }, 0); mark();
+    slab({ x: lx, y, z: z - 1.8, len: 3.4, w: 3, t: 0.4, steel: true }, 0); mark();
+    pick(lx, y + 1, z - 3.5, 2);
+    blob(lx + side * 1.2, y + 2.6, z - 3.5, 1.5); blob(lx - side * 0.4, y + 2.9, z - 1.6, 1.1); blob(ex + side * 4.5, y - 1.4, z - 3.5, 1.3);
+    keep.push([lx - 4.5, lx + 4.5, z - 9, z + 3]);
+  }
+  let last;
   BRIDGES.forEach((s, i) => {
     if (!s.tower) return piece(s, true, BRIDGES[i + 1] && BRIDGES[i + 1].gap);
     const z = c.z - (s.gap || 0);
     tower({ x: c.x, y: c.y, z, len: s.tower, w: s.w || 6 }, i);
+    last = solids[solids.length - 1];
+    if (s.clamp) branch(c.x, c.y, z, s.w || 6, s.clamp);
     for (const [u, dx, n] of s.crates || []) crate(c.x + dx, c.y, z - u * s.tower, n);
     if (s.tip) tips.push({ z, text: s.tip, on: false });
     c.z = z - s.tower;
   });
-  const moving = trays.filter(t => t.rock || t.rust);
 
-  // the end of this build: the last tower, with the finish arch
-  const finish = { z: c.z + 6, y: c.y }, span = 65 - c.z;   // scenery runs from z = 25 to 40 m past the last slab
-  arch(c.x, c.y, finish.z, 'Finish');
+  // section 5: the drum chase. It starts on the last tower, which is a checkpoint (two orange posts). Its arch is taller still, so the drum on its gantry shows under the banner.
+  const T5 = last.maxZ, z4 = T5 - 5, gx = c.x, gy = c.y + 3.7, gz = c.z + 1.5;
+  checkpoints.push({ z: T5 - 1, spawn: { x: c.x, y: c.y, z: T5 - 3 }, name: 'the drum chase' });
+  for (const sx of [-3.2, 3.2]) box(MAT.cp, c.x + sx, c.y + 0.5, T5 - 1, 0.25, 1, 0.25);
+  arch(c.x, c.y, z4, 'Drum chase', 7);
+  // the gantry at the far end of the tower: the drum sits on top of it, held by two timber chocks, until Flo is past
+  for (const sx of [-2.9, 2.9]) box(MAT.beam, gx + sx, c.y + 1.675, gz, 0.4, 3.35, 0.4);
+  box(MAT.beam, gx, gy - 0.175, gz, 6.4, 0.35, 1.8);
+  for (const dz of [-0.72, 0.72]) box(MAT.wood, gx, gy + 0.12, gz + dz, 3, 0.24, 0.3);
+  const chaseRoad = [last];
+  CHASE.forEach((s, i) => {
+    if (s.yard) return;
+    piece(s, false, CHASE[i + 1] && CHASE[i + 1].gap, true);
+    chaseRoad.push(trays[trays.length - 1]);
+    const t = trays[trays.length - 1];
+    keep.push([Math.min(t.x0, t.x1) - t.hw - 2, Math.max(t.x0, t.x1) + t.hw + 2, t.minZ, t.maxZ]);
+  });
+  // the yard at the bottom: a height barrier that Flo fits under and the drum does not, then the finish and the van
+  const Y = CHASE[CHASE.length - 1], yz = c.z, bz = yz - 7, finish = { z: yz - 24, y: c.y };
+  slab({ x: c.x, y: c.y, z: yz, len: Y.yard, w: Y.w }, 0);
+  chaseRoad.push(solids[solids.length - 1]);
+  keep.push([c.x - Y.w / 2 - 2, c.x + Y.w / 2 + 2, yz - Y.yard - 2, yz + 2]);
+  for (const sx of [-2.7, 2.7]) box(MAT.beam, c.x + sx, c.y + 1.45, bz, 0.3, 2.9, 0.3);
+  for (let k = 0; k < 9; k++) box(k % 2 ? MAT.cable : MAT.stripe, c.x - 2.4 + k * 0.6, c.y + 2.72, bz, 0.6, 0.34, 0.34);
+  // The camera is facing back up the road by now, so the finish is a banner painted on the yard floor that reads the right way up from there, between two orange posts.
+  const flat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)));
+  const sign = (w, h, x, y, z, map, q) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map })); m.position.set(x, y, z); if (q) m.quaternion.copy(q); g.add(m); return m; };
+  sign(5, 1.25, c.x, c.y + 0.03, finish.z + 1, bannerTexture('Finish'), flat);
+  for (const sx of [-3.2, 3.2]) box(MAT.cp, c.x + sx, c.y + 0.5, finish.z, 0.25, 1, 0.25);
+  // the Armaflo van, parked beside the finish with its back doors open and lengths of tray on the roof rack. Its nose points down the course, towards the camera. zf = its front.
+  (function van(x, y, zf) {
+    for (const dz of [0.95, 4.4]) for (const sx of [-0.92, 0.92]) put(WHEEL, MAT.cable, x + sx, y + 0.37, zf + dz, 0.74, 0.28, 0.74, 0, 0, Math.PI / 2);
+    box(MAT.van, x, y + 1.4, zf + 3.65, 2, 1.9, 3.5); box(MAT.van, x, y + 1.3, zf + 1.3, 2, 1.7, 1.2); box(MAT.van, x, y + 0.88, zf + 0.45, 2, 0.86, 0.9);   // load space, cab, bonnet
+    box(MAT.blue, x, y + 0.62, zf + 2.7, 2.03, 0.34, 5.43);                                             // blue band along the bottom
+    box(MAT.glass, x, y + 1.72, zf + 0.72, 1.8, 0.7, 0.08, -0.3);                                       // windscreen
+    for (const sx of [-1, 1]) box(MAT.glass, x + sx, y + 1.72, zf + 1.3, 0.04, 0.6, 0.9);               // side windows
+    box(MAT.cable, x, y + 0.5, zf - 0.04, 2.06, 0.26, 0.12); box(MAT.cable, x, y + 0.98, zf - 0.01, 0.9, 0.28, 0.04);   // bumper, grille
+    for (const sx of [-0.72, 0.72]) box(MAT.lamp, x + sx, y + 0.98, zf - 0.01, 0.34, 0.2, 0.04);
+    for (const sx of [-1, 1]) box(MAT.van, x + sx * 1.42, y + 1.4, zf + 5.72, 0.06, 1.86, 0.95, 0, sx * -0.5, 0);   // back doors, open
+    box(MAT.glass, x, y + 1.4, zf + 5.38, 1.8, 1.7, 0.06);
+    for (const dz of [2.3, 5]) box(MAT.cable, x, y + 2.42, zf + dz, 2.1, 0.07, 0.07);                   // roof rack
+    box(MAT.steel, x - 0.45, y + 2.51, zf + 3.5, 0.6, 0.1, 4.4); box(MAT.steel, x + 0.4, y + 2.53, zf + 3.4, 0.45, 0.14, 4);
+    for (const sx of [-1, 1]) sign(2.4, 0.8, x + sx * 1.012, y + 1.6, zf + 3.65, logoTex).rotation.y = sx * Math.PI / 2;
+    sign(1.5, 0.5, x, y + 1.318, zf + 0.45, logoTex, flat);
+    solids.push(Object.assign(new Slab(x, y + 2.35, zf + 5.4, 5.4, 2, 2.35), { side: true, safe: false }));
+  })(c.x + 3.7, c.y, finish.z + 3.6);
+  c.z = yz - Y.yard;
+  const moving = trays.filter(t => t.rock || t.rust), span = 65 - c.z;   // scenery runs from z = 25 to 40 m past the last slab
 
   // jungle floor far below, with a carpet of treetops
   box(MAT.floor, 0, DEEP - 0.5, 25 - span / 2, 600, 1, span + 400);
-  for (let i = 0; i < span * 0.47; i++) blob((r() - 0.5) * 80, DEEP + r() * 7, 25 - r() * span, 3.5 + r() * 4);
+  const clear = (x, z) => !keep.some(k => x > k[0] && x < k[1] && z > k[2] && z < k[3]);
+  for (let i = 0; i < span * 0.47; i++) { const x = (r() - 0.5) * 80, y = DEEP + r() * 7, z = 25 - r() * span; blob(x, z < T5 - 16 && Math.abs(x) < 12 ? y - 5 : y, z, 3.5 + r() * 4); }
 
   // trees either side
   for (let i = 0; i < span * 0.23; i++) {
     const side = i % 2 ? 1 : -1, x = side * (10.5 + r() * 22), z = 18 - r() * (span - 15), top = 2 + r() * 11, h = top - DEEP;
+    if (!clear(x, z)) continue;
     put(CYL, MAT.trunk, x, top - h / 2, z, 0.9, h, 0.9);
     for (let k = 0; k < 3; k++) blob(x + (r() - 0.5) * 3, top + r() * 2.5, z + (r() - 0.5) * 3, 2.2 + r() * 1.8);
   }
@@ -448,19 +601,20 @@ export function buildLevel(scene) {
   // ruined pillars with vines
   for (let i = 0; i < (span - 40) / 9.5; i++) {
     const side = i % 2 ? 1 : -1, x = side * (6.3 + r() * 5), z = 8 - i * 9.5 - r() * 5, top = 1.5 + r() * 9, h = top - DEEP, m = MAT.ruin[i % 2];
+    if (!clear(x, z)) continue;
     box(m, x, top - h / 2, z, 1.6, h, 1.6);
     box(m, x + (r() - 0.5) * 0.5, top + 0.25, z, 1.1, 0.9, 1.2, r() * 0.5, r(), r() * 0.5);
     box(MAT.rust, x + 0.4, top + 0.9, z + 0.3, 0.06, 1.2, 0.06, 0, 0, (r() - 0.5) * 0.8);
     for (let k = 0; k < 2; k++) { const vl = 2 + r() * 5; box(MAT.vine, x - 0.6 + r() * 1.2, top - vl / 2 + 0.2, z + 0.83, 0.14, vl, 0.06); }
     blob(x, top + 0.3, z - 0.3, 0.9 + r() * 0.5);
   }
-  flush(g);
+  const chunks = flush(g);
   g.traverse(o => { o.matrixAutoUpdate = false; o.updateMatrix(); });
 
   // far skyline and sun: these follow Flo so they always sit on the horizon
   const far = new THREE.Group();
   scene.add(far);
-  for (let i = 0; i < 12; i++) { const h = 20 + r() * 60, w = 10 + r() * 14; box(MAT.haze, -170 + i * 31 + r() * 12, DEEP + h / 2, -235 - r() * 20, w, h, 10); }
+  for (let i = 0; i < 24; i++) { const h = 20 + r() * 60, w = 10 + r() * 14; box(MAT.haze, -170 + (i % 12) * 31 + r() * 12, DEEP + h / 2, (i < 12 ? -1 : 1) * (235 + r() * 20), w, h, 10); }   // ahead, and behind for the chase
   flush(far);
   const sun = new THREE.Mesh(new THREE.CircleGeometry(15, 32), MAT.sun);
   sun.position.set(46, 44, -275); far.add(sun);
@@ -473,11 +627,12 @@ export function buildLevel(scene) {
   const flies = new THREE.Points(fg, new THREE.PointsMaterial({ color: 0xffe9a8, size: 0.11, transparent: true, opacity: 0.85, depthWrite: false }));
   flies.frustumCulled = false; scene.add(flies);
 
-  // pick-ups: kind 0 = M10 hex nut, kind 1 = penny washer
-  const count = [0, 0], dummy = new THREE.Object3D();
+  // pick-ups: kind 0 = M10 hex nut, kind 1 = penny washer, kind 2 = the gold beam clamp (a C of steel with its set screw)
+  const count = [0, 0, 0], dummy = new THREE.Object3D(), gold = pickups.find(p => p.kind === 2);
   for (const p of pickups) p.i = count[p.kind]++;
-  const pm = [ringGeo(6, 0.3, 0.135, 0.15), ringGeo(24, 0.37, 0.13, 0.05)].map((geo, k) => {
-    const im = new THREE.InstancedMesh(geo, MAT.pick[k], count[k]);
+  const clampGeo = boxesGeo([[-0.24, 0, 0, 0.18, 0.78, 0.3, 0], [0.04, 0.3, 0, 0.56, 0.18, 0.3, 0], [0.04, -0.3, 0, 0.56, 0.18, 0.3, 0], [0.14, 0.5, 0, 0.1, 0.3, 0.1, 0], [0.14, 0.68, 0, 0.2, 0.08, 0.2, 0]]);
+  const pm = [ringGeo(6, 0.3, 0.135, 0.15), ringGeo(24, 0.37, 0.13, 0.05), clampGeo].map((geo, k) => {
+    const im = new THREE.InstancedMesh(geo, [...MAT.pick, MAT.gold][k], count[k]);
     im.frustumCulled = false; scene.add(im);
     return im;
   });
@@ -516,13 +671,66 @@ export function buildLevel(scene) {
   }
   const rnd = k => (Math.random() - 0.5) * k;
 
+  // The runaway drum. state: 'wait' = chocked on its gantry, 'drop' = falling off it, 'roll' = after Flo, 'stuck' = jammed under the barrier.
+  // x, z = where it is; y = its underside; v = its speed down the road; rot = how far it has turned; shake = time left of the thump that the camera shows; hold = a pause before it moves off.
+  // roadAt(z) = [centre, height, on a real piece] of the road at z, bridged straight across the gaps: the drum flies over those.
+  const roadAt = z => {
+    for (let i = 0; i < chaseRoad.length; i++) {
+      const a = chaseRoad[i], b = chaseRoad[i + 1];
+      if (z >= a.minZ || !b) { const zz = Math.max(a.minZ, Math.min(a.maxZ, z)), x = a.cxAt(zz); return [x, a.topAt(x, zz), true]; }
+      if (z > b.maxZ) { const f = (a.minZ - z) / (a.minZ - b.maxZ), x0 = a.cxAt(a.minZ), x1 = b.cxAt(b.maxZ), y0 = a.topAt(x0, a.minZ); return [x0 + (x1 - x0) * f, y0 + (b.topAt(x1, b.maxZ) - y0) * f, false]; }
+    }
+  };
+  const drumMesh = new THREE.Mesh(drumGeo(), MAT.tray), drumShadow = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 2.4), MAT.dark);
+  drumShadow.rotation.x = -Math.PI / 2;
+  for (const m of [drumMesh, drumShadow]) { m.frustumCulled = false; scene.add(m); }
+  const dust = (n, x, y, z) => { for (let i = 0; i < n; i++) emit(x + rnd(3.4), y + 0.1 + Math.random() * 0.4, z + rnd(1.4), rnd(6), 1 + Math.random() * 3.5, rnd(4) - 2, 0.5 + Math.random() * 0.4, 0.22, 0.22, i % 2 ? 0x8a877c : 0x6b6a60, 7); };
+  const drum = {
+    R: DRUM_R, hw: DRUM_HW, trigZ: gz - 11, stopZ: bz + Math.sqrt(DRUM_R * DRUM_R - (2.55 - DRUM_R) ** 2) + 0.05, camStop: finish.z - 5,
+    // Flo is far enough down the road: the chocks go and it comes off the gantry
+    go() {
+      if (drum.state !== 'wait') return;
+      Object.assign(drum, { state: 'drop', v: 1.5, vy: 0 });
+      for (let k = 0; k < 10; k++) emit(gx + rnd(3), gy + 0.2, gz + rnd(1.4), rnd(5), 2 + Math.random() * 4, rnd(5), 0.8, 0.5, 0.12, k % 2 ? 0x9a6b3a : 0x6e4a26);
+    },
+    reset() { Object.assign(drum, { state: 'wait', x: gx, y: gy, z: gz, v: 0, vy: 0, rot: 0, shake: 0, hold: 0 }); },
+    // after it has got him, or he has fallen: it starts again DRUM_BACK metres behind where he comes back, z
+    back(z) { const zz = Math.min(gz - 2, z + DRUM_BACK), [x, y] = roadAt(zz); Object.assign(drum, { state: 'roll', x, y, z: zz, v: 0, vy: 0, shake: 0, hold: 0.6 }); },
+    step(dt, pz, px) {
+      const d = drum;
+      d.shake = Math.max(0, d.shake - dt);
+      if (d.state === 'drop') {
+        d.vy -= 26 * dt; d.y += d.vy * dt; d.z -= d.v * dt; d.rot -= d.v * dt / DRUM_R;
+        const [x, y] = roadAt(d.z);
+        if (d.y <= y) { Object.assign(d, { state: 'roll', x, y, shake: 0.4 }); dust(16, x, y, d.z); }
+      } else if (d.state === 'roll') {
+        if (d.hold > 0) d.hold -= dt;
+        else {
+          const want = Math.max(DRUM_MIN, Math.min(DRUM_MAX, DRUM_V + (d.z - pz - DRUM_GAP) * 0.35));
+          d.v += Math.max(-4 * dt, Math.min(4 * dt, want - d.v)); d.z -= d.v * dt; d.rot -= d.v * dt / DRUM_R;
+        }
+        const [x, y, on] = roadAt(d.z), tx = Math.max(x - 0.5, Math.min(x + 0.5, px));   // it leans a little towards the side of the road he is on
+        d.y = y; d.x += Math.max(-2.5 * dt, Math.min(2.5 * dt, tx - d.x));
+        // any crate he left standing goes to splinters; the nuts inside stay where they were, for another go
+        for (const s of crates) if (s.chase && !s.gone && d.z - 1.3 < s.cz) {
+          s.gone = true; for (const p of s.picks) if (!p.got) p.box = null;
+          for (let k = 0; k < 10; k++) emit(s.cx + rnd(0.8), s.base + 0.2 + Math.random() * 0.8, s.cz + rnd(0.8), rnd(8), 2 + Math.random() * 5, -2 - Math.random() * 6, 0.8, 0.5, 0.1, k % 2 ? 0x9a6b3a : 0x6e4a26);
+        }
+        if (d.z <= d.stopZ) { Object.assign(d, { state: 'stuck', z: d.stopZ, v: 0, shake: 0.5 }); dust(22, d.x, y, d.z - 1); }
+        else if (on && d.v > 2 && Math.abs(pz - d.z) < 45 && Math.random() < dt * 14) emit(d.x + rnd(3.2), y + 0.1, d.z + 0.6, rnd(1.5), 0.6 + Math.random() * 1.5, 1 + Math.random() * 2, 0.5, 0.18, 0.18, 0x8a877c, 5);
+      }
+    },
+  };
+  drum.reset();
+
   return {
-    solids, pickups, traps, tips, checkpoints, sparks, crates, lit: null, shock: null, smoke: null, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
+    solids, pickups, traps, tips, checkpoints, sparks, crates, drum, lit: null, shock: null, smoke: null, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
     sections: [
       { name: 'Depot gate', z0: 2, z1 },
       { name: 'Tray run', z0: z1, z1: z2, hint: 'Steer against the tilt. Rusty tray drops away.' },
       { name: 'Trapeze canopy', z0: z2, z1: z3, hint: 'Hold {grab}: Flo leaps for the bar when it glows. Let go to fly off.', wide: true },
-      { name: 'Basket bridges', z0: z3, z1: finish.z, hint: '{spin} smashes crates. Jump over sparking cables.', wide: true },
+      { name: 'Basket bridges', z0: z3, z1: z4, hint: 'Jump over sparking cables.', wide: true },
+      { name: 'Drum chase', z0: z4, z1: finish.z, hint: 'That cable drum does not look safe…' },
     ],
     // Flo's spin smashes a crate: the planks fly, and the fixings inside jump out and are his. Returns how many [nuts, washers] that was.
     smash(s) {
@@ -533,7 +741,9 @@ export function buildLevel(scene) {
       return got;
     },
     // game time: rocking trays rock, rusty ones count down and fall, trapezes swing, cables spark. pz = where Flo is: only the cables near him throw sparks.
-    step(t, dt, pz) {
+    step(t, dt, pz, px) {
+      drum.step(dt, pz, px);
+      if (gold && !gold.got && Math.abs(pz - gold.z) < 30 && Math.random() < dt * 8) emit(gold.x + rnd(0.9), gold.y + rnd(0.9), gold.z + rnd(0.9), rnd(0.5), 0.5 + Math.random(), rnd(0.5), 0.5, 0.07, 0.07, 0xffe27a, 1);
       for (const s of sparks) {
         if (s.kind) { const ph = (t + s.off) % ZAP_PER; s.live = ph < ZAP_ON; s.warn = ph > ZAP_PER - ZAP_WARN; }
         if (s.live && Math.abs(pz - s.z) < 45 && Math.random() < dt * (s.kind ? 45 : 24)) {
@@ -559,13 +769,20 @@ export function buildLevel(scene) {
     reset(all) {
       for (const s of moving) { s.touch = -1; s.gone = false; s.drop = s.fallV = 0; }
       for (const s of traps) s.reset();
-      if (all) { for (const p of pickups) { p.got = p.hid = false; p.pop = 0; } for (const p of tips) p.on = false; for (const s of crates) s.gone = false; }
+      if (all) { for (const p of pickups) { p.got = p.hid = false; p.pop = 0; if (p.home) p.box = p.home; } for (const p of tips) p.on = false; for (const s of crates) s.gone = false; drum.reset(); }
     },
     // drawing
     update(t, pz, dt) {
       far.position.z = pz; flies.position.y = Math.sin(t * 0.7) * 0.35;
+      // the drum rattles on its gantry as he comes near
+      const d = drum, at = roadAt(d.z);
+      drumMesh.position.set(d.x, d.y + DRUM_R, d.z); drumMesh.rotation.set(d.rot, 0, d.state === 'wait' && Math.abs(pz - d.z) < 18 ? Math.sin(t * 47) * 0.012 : 0);
+      drumShadow.visible = d.state !== 'wait' && at[2]; drumShadow.position.set(d.x, at[1] + 0.05, d.z);
+      // nothing shows through the haze beyond about 170 m, and in the chase the camera faces the whole course: far tray and far chunks of jungle are left out
+      for (const s of trays) s.mesh.visible = Math.abs(pz - s.minZ - s.len / 2) < s.len / 2 + 170;
+      for (const m of chunks) m.visible = Math.abs(pz - m.userData.z) < CHUNK / 2 + 190;
       for (const s of moving) {
-        s.mesh.visible = s.drop > -45;
+        s.mesh.visible = s.mesh.visible && s.drop > -45;
         let b = 0, dy = s.drop;
         if (s.rock) b = s.rb;
         else if (s.gone) b = s.dir * Math.min(0.5, -s.drop * 0.07);
@@ -594,10 +811,10 @@ export function buildLevel(scene) {
           if (p.hid) continue;
           p.pop += dt * 4; k = Math.max(1e-4, 1 - p.pop); y += p.pop * 1.3; p.hid = p.pop >= 1;
         } else if (p.box) k = 1e-4;   // still inside its crate
-        dummy.position.set(p.x, y, p.z); dummy.rotation.y = t * 3 + p.z * 0.7; dummy.scale.setScalar(k); dummy.updateMatrix();
+        dummy.position.set(p.x, y, p.z); dummy.rotation.y = t * (p.kind === 2 ? 2 : 3) + p.z * 0.7; dummy.scale.setScalar(k); dummy.updateMatrix();
         pm[p.kind].setMatrixAt(p.i, dummy.matrix);
       }
-      pm[0].instanceMatrix.needsUpdate = pm[1].instanceMatrix.needsUpdate = true;
+      for (const im of pm) im.instanceMatrix.needsUpdate = true;
       // sparking cables: bright and flickering when live, a dim blink when a hanging one is about to come on
       sparks.forEach((s, i) => {
         const k = s.live ? 0.55 + 0.45 * Math.random() : s.warn && Math.sin(t * 40) > 0 ? 0.3 : 0, yc = s.kind ? s.y + 2.4 : s.y + 0.33, dim = s.kind ? 0.45 * k : k;   // the sheet between hanging cables is dimmer, so the cables and arcs show through it

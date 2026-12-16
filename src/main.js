@@ -41,7 +41,7 @@ const sun = new THREE.DirectionalLight(0xffd8a0, 2.2);
 sun.position.set(6, 12, 9); scene.add(sun);
 const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
 
-const level = buildLevel(scene), solids = level.solids, pickups = level.pickups;
+const level = buildLevel(scene, LOGO), solids = level.solids, pickups = level.pickups;
 const flo = createFlo(LOGO);
 scene.add(flo.root);
 const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
@@ -51,10 +51,10 @@ const input = createInput();
 // ---- player ----
 const SPEED = 8.2, ACC = 46, AIR = 26, GRAV = 26, JUMP = 9.5, JUMP2 = 9, STEP = 0.35, HEIGHT = 1.6, RW = 0.35, RS = 0.25, SLIDE = 11, LIVES = 3;
 // trapezes: how close his hands must be to a bar to catch it (along the course, and up or down), the hop he gets for letting go, and how long before he can catch the same bar again
-const CATCH_Z = 1.1, CATCH_Y = 1.0, HOP = 3, REGRAB = 0.45, PULL = 3.5, AIM = 0.8, WANT = 0.7, MIN_HANG = 0.3, CP_KEY = 'flo.checkpoint';
+const CATCH_Z = 1.1, CATCH_Y = 1.0, HOP = 3, REGRAB = 0.45, PULL = 3.5, AIM = 0.8, WANT = 0.7, MIN_HANG = 0.3, CP_KEY = 'flo.checkpoint', BEST_KEY = 'flo.best';
 const SMASH = 1.6;   // how close a crate's middle must be for a spin to smash it
-const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, ground: null, coyote: 0, buffer: 0, jumps: 0, yaw: 0, spin: -1, spinCd: 0, flip: -1, dead: 0, won: 0, deaths: 0, t: 0, safe: level.spawn, hang: null, lock: null, lockT: 0, flung: false, oy: 0, oz: 0, tilt: 0, target: null, reach: false, want: 0, hangT: 0, grabWas: false, shock: 0 };
-const G = { nuts: 0, washers: 0, lives: LIVES, time: 0, sec: 0, paused: false, over: false, cp: null };   // the run so far; cp = the checkpoint reached
+const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, ground: null, coyote: 0, buffer: 0, jumps: 0, yaw: 0, spin: -1, spinCd: 0, flip: -1, dead: 0, won: 0, deaths: 0, t: 0, safe: level.spawn, hang: null, lock: null, lockT: 0, flung: false, oy: 0, oz: 0, tilt: 0, target: null, reach: false, want: 0, hangT: 0, grabWas: false, shock: 0, flat: false };
+const G = { nuts: 0, washers: 0, clamp: 0, lives: LIVES, time: 0, sec: 0, paused: false, over: false, cp: null, rev: false, whole: true };   // the run so far; cp = the checkpoint reached; rev = the drum chase is on: the camera faces Flo and the stick is turned round to match; whole = the run has covered the whole level (not started from the test button)
 const approach = (v, t, d) => v < t ? Math.min(v + d, t) : Math.max(v - d, t);
 const inside = (s, x, z, pad) => !s.gone && z >= s.minZ - pad && z <= s.maxZ + pad && Math.abs(x - s.cxAt(z)) <= s.hw + pad;
 
@@ -74,20 +74,22 @@ function place(p, yaw) {
   P.x = p.x; P.y = p.y; P.z = p.z; P.vx = P.vy = P.vz = 0;
   P.grounded = true; P.ground = null; P.jumps = 0; P.spin = P.flip = -1;
   if (P.hang) P.hang.held = false;
-  P.hang = P.lock = null; P.tilt = P.want = P.shock = 0; shockFlo(flo, 0);
+  P.hang = P.lock = null; P.tilt = P.want = P.shock = 0; P.flat = false; shockFlo(flo, 0);
   if (yaw !== undefined) P.yaw = yaw;
   snapCam = true;
 }
 // restart() starts the level again; restart(cp) starts from a checkpoint with what he had when he reached it
 function restart(cp) {
-  Object.assign(G, { nuts: 0, washers: 0, lives: LIVES, time: 0, sec: 0, over: false, cp: null });
+  Object.assign(G, { nuts: 0, washers: 0, clamp: 0, lives: LIVES, time: 0, sec: 0, over: false, cp: null, rev: false });
   level.reset(true);
   const c = cp && level.checkpoints[cp.i];
+  G.whole = !c || cp.got.length === pickups.length;
   if (c && cp.got.length === pickups.length) {
     Object.assign(G, { nuts: cp.nuts, washers: cp.washers, time: cp.time, cp });
     pickups.forEach((p, k) => { p.got = cp.got[k] === '1'; p.pop = p.got ? 1 : 0; });
+    G.clamp = pickups.filter(p => p.kind === 2 && p.got).length;
   }   // a checkpoint saved by an older build of the level still gives the place, and is saved afresh as he lands there
-  for (const b of level.crates) b.gone = b.picks.every(p => p.got);   // crates he had already smashed stay smashed
+  for (const b of level.crates) b.gone = b.picks.length > 0 && b.picks.every(p => p.got);   // crates he had already emptied stay smashed
   P.dead = P.won = 0; P.safe = c ? c.spawn : level.spawn; place(P.safe, c ? Math.PI : 0);
   fade(false); panel();
 }
@@ -141,23 +143,27 @@ function letGo(hop) {
 
 // Losing a life: a fall (a quick dark fade), or a live cable. A shock plays out first, and P.shock says where it has got to:
 // 1 = a pale flash of the screen, 2 = held rigid in the air, flickering between his bones and white-hot, with bolts and sparks, 3 = charred and smoking, 4 = the dark fade.
-const SHOCK = 1.5;   // how long all of that takes
-function die(zap) {
+// The drum ('flat') leaves him as a pancake on the road for a moment before the fade.
+const SHOCK = 1.5, FLAT = 0.9;   // how long each of those takes
+function die(how) {
   if (P.dead || G.over) return;
-  P.deaths++; G.lives--;
-  if (!zap) { P.dead = 0.45; return fade(true); }
-  P.dead = SHOCK; P.shock = 1; P.spin = P.flip = -1;
+  P.deaths++; G.lives--; P.spin = P.flip = -1;
+  if (how === 'flat') { P.dead = FLAT; P.flat = true; P.vx = P.vy = P.vz = 0; return; }
+  if (how !== 'zap') { P.dead = 0.45; return fade(true); }
+  P.dead = SHOCK; P.shock = 1;
   if (!CALM) fade(true, true);
 }
 
 function tick(dt) {
   P.t += dt;
-  level.step(P.t, dt, P.z);
+  level.step(P.t, dt, P.z, P.x);
   input.poll();
   if (input.takeRestart()) return restart(G.cp);
   const free = !P.dead && !P.won && !G.over;
   if (free) G.time += dt;
-  const ix = free ? input.x : 0, iy = free ? input.y : 0;
+  // In the drum chase the camera faces Flo, so the stick is turned round: down runs towards the screen, and left and right stay left and right as seen.
+  // Up does nothing there (he cannot run back at the drum), so a thumb still pushing up as the camera turns only stops him.
+  const ix = !free ? 0 : G.rev ? -input.x : input.x, iy = !free ? 0 : G.rev ? Math.max(0, -input.y) : input.y;
 
   let sp = 0;
   P.lockT = Math.max(0, P.lockT - dt);
@@ -243,10 +249,14 @@ function tick(dt) {
   if (P.flip >= 0) { P.flip += dt / 0.5; if (P.flip >= 1) P.flip = -1; }
   // a spin smashes any crate within reach, and a live cable costs a life
   if (P.spin >= 0 && free) for (const b of level.crates) if (!b.gone && Math.abs(b.cx - P.x) < SMASH && Math.abs(b.cz - P.z) < SMASH && Math.abs(b.base - P.y) < 1.6) { const got = level.smash(b); G.nuts += got[0]; G.washers += got[1]; }
-  if (free) for (const s of level.sparks) if (s.live && Math.abs(P.z - s.z) < s.dz && Math.abs(P.x - s.x) < s.hw && P.y < s.hi && P.y + HEIGHT > s.lo) die(true);
+  // the drum: it comes off its gantry once he is far enough down the road, and flattens him if it catches him
+  const dr = level.drum;
+  if (free && dr.state === 'wait' && P.z < dr.trigZ) { dr.go(); G.rev = true; toast('{down} to run towards the screen!', 5000); }
+  if (free && (dr.state === 'roll' || dr.state === 'drop') && Math.abs(P.z - dr.z) < 1.3 && Math.abs(P.x - dr.x) < dr.hw + 0.35 && P.y < dr.y + 2 * dr.R && P.y + HEIGHT > dr.y) die('flat');
+  if (free) for (const s of level.sparks) if (s.live && Math.abs(P.z - s.z) < s.dz && Math.abs(P.x - s.x) < s.hw && P.y < s.hi && P.y + HEIGHT > s.lo) die('zap');
 
   // pick-ups, and which section he is in
-  if (free) for (const p of pickups) if (!p.got && !p.box && Math.abs(p.x - P.x) < 0.8 && Math.abs(p.z - P.z) < 0.8 && Math.abs(p.y - P.y - 0.85) < 1.2) { p.got = true; if (p.kind) G.washers++; else G.nuts++; }
+  if (free) for (const p of pickups) if (!p.got && !p.box && Math.abs(p.x - P.x) < 0.8 && Math.abs(p.z - P.z) < 0.8 && Math.abs(p.y - P.y - 0.85) < 1.2) { p.got = true; if (p.kind === 2) { G.clamp++; toast('Gold beam clamp found!', 2600); } else if (p.kind) G.washers++; else G.nuts++; }
   let sec = 0;
   while (sec < level.sections.length - 1 && P.z < level.sections[sec].z1) sec++;
   if (sec > G.sec && level.sections[sec].hint) toast(level.sections[sec].hint, 4500);
@@ -261,13 +271,16 @@ function tick(dt) {
     P.dead -= dt;
     const st = !P.shock ? 0 : P.dead > SHOCK - 0.12 ? 1 : P.dead > 0.7 ? 2 : P.dead > 0.3 ? 3 : 4;
     if (st !== P.shock) { P.shock = st; if (st === 2) fade(false); if (st === 4) fade(true); }
+    if (P.flat && P.dead < 0.4) fade(true);
     if (P.dead <= 0) {
-      P.dead = 0; level.reset(); place(P.safe);
+      P.dead = 0; level.reset(); place(P.safe, G.rev ? Math.PI : undefined);
+      // in the chase he comes back where he last stood, with the drum set back behind him; from before the drum came down, it is back on its gantry
+      if (G.rev && dr.state !== 'stuck') { if (P.safe.z > dr.trigZ) { G.rev = false; dr.reset(); } else dr.back(P.safe.z); }
       if (G.lives <= 0) { G.over = true; panel('over'); } else fade(false);
     }
   }
   if (!P.won && P.grounded && P.z < level.finish.z + 0.5 && Math.abs(P.y - level.finish.y) < 0.1) { P.won = 1.3; P.spin = 0; }
-  if (P.won > 0.01) { P.won = Math.max(0.01, P.won - dt); if (P.won === 0.01) panel('win'); }
+  if (P.won > 0.01) { P.won = Math.max(0.01, P.won - dt); if (P.won === 0.01) { saveBest(); panel('win'); } }
 
   P.tilt += ((P.hang ? P.hang.th : 0) - P.tilt) * (1 - Math.exp(-20 * dt));   // hanging, he lines up with the rods
   // a shock: he turns to face us, is lifted and shaken, and flickers between x-ray and white-hot; then he stands there charred
@@ -276,6 +289,7 @@ function tick(dt) {
   shockFlo(flo, !P.shock ? 0 : !rigid ? 3 : CALM || Math.floor(P.t / 0.09) % 2 ? 1 : 2);
   level.shock = rigid ? P : null; level.smoke = P.shock === 3 ? P : null;
   flo.root.position.set(P.x + jit(0.12), P.y + (rigid ? 0.3 : 0) + jit(0.08), P.z); flo.root.rotation.set(P.tilt, P.yaw, jit(0.3));
+  flo.root.scale.set(P.flat ? 1.5 : 1, P.flat ? 0.06 : 1, P.flat ? 1.5 : 1);
   animateFlo(flo, { speed: P.shock ? 0 : Math.min(1, sp / SPEED), grounded: P.grounded, vy: P.vy, spin: P.spin, flip: P.flip, t: P.t, hang: !!P.hang, swing: P.hang ? P.hang.om : 0, shock: rigid ? 1 : P.shock ? 2 : 0 }, dt);
   const g = ground(P.x, P.z, P.y + STEP);
   shadow.visible = !!g;
@@ -285,9 +299,9 @@ function tick(dt) {
   }
 }
 
-// ---- camera: behind Flo, looking into the screen ----
+// ---- camera: behind Flo, looking into the screen; in the drum chase it swings round in front of him and looks back up the road ----
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tp = new THREE.Vector3(), tl = new THREE.Vector3();
-let camY = 0, camWide = 0, portrait = false;
+let camY = 0, camWide = 0, camA = 0, portrait = false;   // camA = how far round Flo the camera is: 0 behind him, PI in front
 function updateCamera(dt) {
   // on a trapeze the camera stays level and follows only part of the swing, so the swing can be seen; in the canopy and on the bridges it sits a little further back and higher
   const t = P.hang, lowest = P.safe.y - 2.5, y = t ? t.py - t.L - HANG : Math.max(P.y, lowest), z = t ? t.pz + (P.z - t.pz) * 0.4 : P.z;
@@ -295,12 +309,20 @@ function updateCamera(dt) {
   else if (P.grounded || t || y < camY) camY += (y - camY) * (1 - Math.exp(-(y < camY ? 10 : 5) * dt));
   else if (y - camY > 2.6) camY = y - 2.6;
   camWide += ((level.sections[G.sec].wide ? 1 : 0) - camWide) * (snapCam ? 1 : 1 - Math.exp(-2 * dt));
-  tp.set(P.x * 0.55, camY + (portrait ? 5.0 : 2.9 + 0.5 * camWide), z + (portrait ? 9.5 : 5.0 + 1.3 * camWide));
-  tl.set(P.x * 0.8, camY + 1.3, z - 5);
+  camA = snapCam ? (G.rev ? Math.PI : 0) : approach(camA, G.rev ? Math.PI : 0, Math.PI / 0.9 * dt);
+  // k = 0 behind him, 1 in front. In front it is further off and higher, so the road ahead of him (between him and the camera) can be seen.
+  // At the end of the chase it stops short of the finish and comes down, and he runs up to it.
+  const FR = portrait ? 12.5 : 9, FH = portrait ? 7.5 : 5.6, k = (1 - Math.cos(camA)) / 2, held = G.rev ? Math.max(0, level.drum.camStop - (z - FR)) : 0;
+  const back = portrait ? 9.5 : 5.0 + 1.3 * camWide, up = portrait ? 5.0 : 2.9 + 0.5 * camWide;
+  const R = back + (FR - back) * k - held * k, h = up + (FH - Math.min(2.4, held * 0.6) - up) * k;
+  tp.set(P.x * 0.55 + Math.sin(camA) * R * 0.35, camY + h, z + Math.cos(camA) * R);   // it goes round just outside the edge of the road
+  tl.set(P.x * 0.8, camY + 1.3 - 0.5 * k, z - Math.cos(camA) * (5 - 4 * k));
   if (snapCam) { camPos.copy(tp); camLook.copy(tl); snapCam = false; }
-  else { const k = 1 - Math.exp(-8 * dt); camPos.lerp(tp, k); camLook.lerp(tl, k); }
+  else { const f = 1 - Math.exp(-8 * dt); camPos.lerp(tp, f); camLook.lerp(tl, f); }
   camera.position.copy(camPos);
-  if ((P.shock === 1 || P.shock === 2) && !CALM) { camera.position.x += (Math.random() - 0.5) * 0.18; camera.position.y += (Math.random() - 0.5) * 0.18; }   // the shock shakes the view
+  sun.position.z = 9 * Math.cos(camA);   // the light comes round with the camera, so his face is lit in the chase
+  const thump = CALM ? 0 : level.drum.shake, zap = (P.shock === 1 || P.shock === 2) && !CALM ? 0.18 : 0, sh = Math.max(zap, thump * 0.6);   // a shock shakes the view, and so does the drum landing
+  if (sh) { camera.position.x += (Math.random() - 0.5) * sh; camera.position.y += (Math.random() - 0.5) * sh; }
   camera.lookAt(camLook);
 }
 function resize() {
@@ -315,7 +337,7 @@ resize();
 
 // ---- HUD, messages and the pause / result panel ----
 const hud = {}, shown = {};
-for (const k of ['Nuts', 'Wash', 'Time', 'Lives', 'Sec', 'Num', 'Bar']) hud[k] = $('h' + k);
+for (const k of ['Nuts', 'Wash', 'Time', 'Lives', 'Sec', 'Num', 'Bar', 'Gold']) hud[k] = $('h' + k);
 const show = (k, v) => { if (shown[k] !== v) { shown[k] = v; hud[k].textContent = v; } };
 const clock = () => { const t = Math.floor(G.time); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 function drawHud() {
@@ -323,11 +345,22 @@ function drawHud() {
   show('Nuts', G.nuts); show('Wash', G.washers); show('Lives', '× ' + Math.max(0, G.lives)); show('Time', clock());
   show('Sec', s.name); show('Num', (G.sec + 1) + ' of ' + level.total);
   if (shown.Bar !== pc) { shown.Bar = pc; hud.Bar.style.width = pc + '%'; }
+  if (shown.Gold !== G.clamp) { shown.Gold = G.clamp; hud.Gold.hidden = !G.clamp; }
   const hot = P.reach && !input.grab;   // the Grab button lights up while pressing it would catch a bar
   if (shown.hot !== hot) { shown.hot = hot; $('bGrab').classList.toggle('hot', hot); }
 }
 let toastTimer = 0;
-function toast(msg, ms) { const t = $('toast'), touch = document.body.classList.contains('touch'); t.textContent = msg.replace('{grab}', touch ? 'Grab' : 'G').replace('{spin}', touch ? 'Spin' : 'E'); t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 1800); }
+// {grab} and the like become the words for the controls in use: [touch, keyboard]
+const WORDS = { grab: ['Grab', 'G'], spin: ['Spin', 'E'], jump: ['Tap Jump', 'Press Space'], move: ['Left thumb', 'Arrow keys'], down: ['Pull the stick down', 'Hold the down arrow'] };
+function toast(msg, ms) { const t = $('toast'), key = document.body.classList.contains('touch') ? 0 : 1; t.textContent = msg.replace(/\{(\w+)\}/g, (m, w) => WORDS[w][key]); t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 1800); }
+// the best time and the most nuts of any finished run are kept for the start screen, and a finished run clears the saved checkpoint
+function saveBest() {
+  try {
+    const b = JSON.parse(localStorage.getItem(BEST_KEY)) || {};
+    if (G.whole) localStorage.setItem(BEST_KEY, JSON.stringify({ time: Math.min(b.time || 1e9, Math.floor(G.time)), nuts: Math.max(b.nuts || 0, G.nuts), clamp: b.clamp || G.clamp ? 1 : 0 }));
+    localStorage.removeItem(CP_KEY);
+  } catch (e) { /* no storage here */ }
+}
 function fade(on, zap) { $('fade').classList.toggle('zap', !!zap); $('fade').classList.toggle('on', on); }
 
 // panel('pause' | 'over' | 'win') stops the game and shows the card; panel() closes it and carries on
@@ -336,11 +369,11 @@ function panel(kind) {
   panelKind = kind || ''; G.paused = !!kind; input.enabled = running && !kind;
   $('panel').hidden = !kind;
   if (!kind) { input.takeJump(); input.takeSpin(); last = performance.now(); return; }
-  const stats = 'Hex nuts ' + G.nuts + ' of ' + level.count[0] + ' · Washers ' + G.washers + ' of ' + level.count[1] + ' · Time ' + clock();
+  const stats = 'Hex nuts ' + G.nuts + ' of ' + level.count[0] + ' · Washers ' + G.washers + ' of ' + level.count[1] + (G.clamp ? ' · Gold beam clamp' : '') + ' · Time ' + clock();
   const [title, text, main, alt] = {
     pause: ['Paused', level.sections[G.sec].name + ' · ' + stats, 'Resume', 'Restart level'],
     over: ['Out of lives', 'Flo goes back to ' + (G.cp ? 'the checkpoint at ' + level.checkpoints[G.cp.i].name : 'the depot gate') + ' with ' + LIVES + ' lives.', 'Try again', G.cp ? 'Restart level' : ''],
-    win: ['Basket bridges complete', stats + ' · Lives left ' + G.lives, 'Play again', ''],
+    win: ['Level 1 complete', stats + ' · Lives left ' + G.lives + (G.clamp ? '' : ' · The gold beam clamp is still out there'), 'Play again', ''],
   }[kind];
   $('pTitle').textContent = title; $('pText').textContent = text; $('pMain').textContent = main;
   $('pAlt').textContent = alt; $('pAlt').hidden = !alt;
@@ -381,6 +414,10 @@ function begin(cp) {
 let savedCp = null;
 try { const c = JSON.parse(localStorage.getItem(CP_KEY)); if (c && level.checkpoints[c.i] && typeof c.got === 'string') savedCp = c; } catch (e) { /* no storage here */ }
 if (savedCp) { $('playCp').textContent = 'Start at ' + level.checkpoints[savedCp.i].name; $('playCp').hidden = false; }
+try {
+  const b = JSON.parse(localStorage.getItem(BEST_KEY));
+  if (b && b.time) { $('best').textContent = 'Best ' + Math.floor(b.time / 60) + ':' + String(b.time % 60).padStart(2, '0') + ' · Nuts ' + b.nuts + ' / ' + level.count[0] + (b.clamp ? ' · Gold clamp found' : ''); $('best').hidden = false; }
+} catch (e) { /* no storage here */ }
 const play = cp => {
   if (document.body.classList.contains('touch')) {
     try {
@@ -393,7 +430,7 @@ const play = cp => {
 };
 $('play').addEventListener('click', () => play());
 $('playCp').addEventListener('click', () => play(savedCp));
-// For testing this build: go straight to the newest section. Take this button out when the level is finished.
+// For testing: go straight to the newest section (the drum chase). Take this button out when the level has been tested.
 const skip = level.checkpoints.length - 1;
 $('playSkip').textContent = 'Skip to ' + level.checkpoints[skip].name; $('playSkip').hidden = !!savedCp && savedCp.i === skip;
 $('playSkip').addEventListener('click', () => play({ i: skip, got: '' }));
@@ -403,5 +440,6 @@ if (TEST) {
     P, G, solids, level, input, begin, restart, panel, info: renderer.info.render,
     sim(n, bot) { for (let i = 0; i < n && !G.paused; i++) { const c = bot ? bot() : {}; input.sim = c; if (c.jump) input.press('jump'); if (c.spin) input.press('spin'); tick(1 / 60); } },
     shot() { snapCam = true; draw(1); },
+    play(n, bot) { for (let i = 0; i < n; i++) { this.sim(1, bot); draw(1 / 60); } },   // n frames drawn one by one, so the camera moves as it does in play
   };
 }
