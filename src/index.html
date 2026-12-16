@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Flo's First Fix</title>
-<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, along a test track above a ruined jungle, running, jumping, double jumping and spinning to reach the finish arch. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard. Stage 1 test build.">
+<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, along slabs and tilting cable tray above a ruined jungle, jumping gaps, crossing rusty tray that drops away and collecting hex nuts and washers on the way to the finish arch. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard. Stage 2 build: the tray run.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -12,10 +12,28 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#1f3326;color:#fff;font-family:Inter,system-ui,sans-serif;letter-spacing:-.02em;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block}
 .pill{background:rgba(0,4,33,.72);border-radius:10px;padding:6px 12px;font-size:13px}
-#hud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));pointer-events:none}
+#hud{position:fixed;inset:0;pointer-events:none;display:none}
+body.play #hud{display:block}
+.hl,.hc,.hr{position:absolute;top:calc(12px + env(safe-area-inset-top));display:flex;align-items:center;gap:8px}
+.hl{left:calc(14px + env(safe-area-inset-left))}
+.hr{right:calc(14px + env(safe-area-inset-right))}
+.hc{left:50%;transform:translateX(-50%);flex-direction:column;gap:6px}
+#hud .pill{display:flex;align-items:center;gap:6px;white-space:nowrap}
+#hud b{font-weight:600}
+#hud .big{font-size:20px;font-variant-numeric:tabular-nums}
+#hud .s{color:#C0D1E4;font-size:12px}
+.ring{width:14px;height:14px;border-radius:50%;border:3px solid #C0D1E4}
+#hTime{padding:4px 14px;font-weight:600}
+.sec{display:flex;align-items:center;gap:8px;font-size:11px;text-shadow:0 1px 2px #000;white-space:nowrap}
+.bar{width:120px;height:6px;background:rgba(255,255,255,.3);border-radius:3px;overflow:hidden}
+#hBar{width:0;height:6px;background:#ED721A;border-radius:3px}
+#hLives{font-size:18px}
+#bPause{pointer-events:auto;width:44px;height:44px;padding:0;border:0;border-radius:10px;background:rgba(0,4,33,.72);display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
+#bPause i{width:5px;height:16px;background:#fff;border-radius:1px}
+@media (max-width:620px){.hc{top:calc(66px + env(safe-area-inset-top))}}
 #keys{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);white-space:nowrap;transition:opacity .6s;pointer-events:none}
 #keys.off,body.touch #keys{opacity:0}
-#rot{display:none;position:fixed;top:calc(52px + env(safe-area-inset-top));left:14px;right:14px;text-align:center;pointer-events:none}
+#rot{display:none;position:fixed;top:calc(128px + env(safe-area-inset-top));left:14px;right:14px;text-align:center;pointer-events:none}
 #touch{display:none}
 body.touch #touch{display:block}
 @media (orientation:portrait){body.touch #rot{display:block}}
@@ -27,7 +45,7 @@ body.touch #touch{display:block}
 #bJump{right:calc(22px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));width:92px;height:92px;background:#ED721A;font-size:18px}
 #bGrab{right:calc(124px + env(safe-area-inset-right));bottom:calc(26px + env(safe-area-inset-bottom));width:66px;height:66px;background:#024892;opacity:.4}
 #bSpin{right:calc(60px + env(safe-area-inset-right));bottom:calc(122px + env(safe-area-inset-bottom));width:60px;height:60px;background:#005CA9}
-#toast{position:fixed;top:20%;left:50%;transform:translateX(-50%);font-weight:600;font-size:20px;padding:10px 18px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
+#toast{position:fixed;top:20%;left:50%;transform:translateX(-50%);font-weight:600;font-size:16px;padding:8px 16px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 #toast.on{opacity:1}
 #fade{position:fixed;inset:0;background:#000421;opacity:0;transition:opacity .25s;pointer-events:none}
 #fade.on{opacity:1}
@@ -42,14 +60,34 @@ h1{margin:0;font-weight:600;font-size:clamp(30px,6vw,46px);line-height:1}
 .how.t,body.touch .how.k{display:none}
 body.touch .how.t{display:block}
 #play{align-self:flex-start;height:52px;padding:0 40px;border:0;border-radius:12px;background:#ED721A;color:#fff;font:600 18px Inter,system-ui,sans-serif;cursor:pointer}
+#panel{position:fixed;inset:0;background:rgba(0,4,33,.8);display:flex;align-items:center;justify-content:center;padding:20px}
+[hidden]{display:none!important}
+.box{width:100%;max-width:420px;background:#024892;border-radius:14px;padding:22px 24px;display:flex;flex-direction:column;gap:12px}
+h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
+.go{height:48px;padding:0 26px;border:0;border-radius:12px;background:#ED721A;color:#fff;font:600 16px Inter,system-ui,sans-serif;letter-spacing:-.02em;cursor:pointer}
+.go.alt{background:#005CA9}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud"><span class="pill">Stage 1 · test track</span></div>
+<div id="hud">
+  <div class="hl">
+    <div class="pill"><svg width="22" height="22" viewBox="-12 -12 24 24" aria-hidden="true"><polygon points="11,0 5.5,9.5 -5.5,9.5 -11,0 -5.5,-9.5 5.5,-9.5" fill="#d9dde2" stroke="#7d848c" stroke-width="1.5"/><circle r="4.5" fill="#5b6168"/></svg><b class="big" id="hNuts">0</b><span class="s">/ 120</span></div>
+    <div class="pill"><span class="ring"></span><b id="hWash">0</b><span class="s">washers</span></div>
+  </div>
+  <div class="hc">
+    <div class="pill big" id="hTime">0:00</div>
+    <div class="sec"><span id="hSec">Depot gate</span><div class="bar"><div id="hBar"></div></div><span id="hNum">1 of 5</span></div>
+  </div>
+  <div class="hr">
+    <div class="pill"><svg width="20" height="20" viewBox="-20 -24 40 40" aria-hidden="true"><path d="M-15 -6 L-19 -22 L-5 -12 Z M15 -6 L19 -22 L5 -12 Z" fill="#e67a2e"/><circle r="15" fill="#e67a2e"/><path d="M-10 4 Q0 14 10 4 Q0 8 -10 4" fill="#fff"/></svg><b id="hLives">× 3</b></div>
+    <button id="bPause" aria-label="Pause"><i></i><i></i></button>
+  </div>
+</div>
 <div id="rot"><span class="pill">Turn your phone sideways for the best view</span></div>
-<div id="keys" class="pill">Arrow keys or W A S D to move · Space to jump, again in the air for a double jump · E to spin · R to restart</div>
+<div id="keys" class="pill">Arrow keys or W A S D to move · Space to jump, again in the air for a double jump · E to spin · P to pause · R to restart</div>
 <div id="touch">
   <div id="stickZone"></div>
   <div id="stick"><div id="knob"></div></div>
@@ -59,14 +97,22 @@ body.touch .how.t{display:block}
 </div>
 <div id="toast" class="pill" role="status"></div>
 <div id="fade"></div>
+<div id="panel" hidden>
+  <div class="box">
+    <div class="line"></div>
+    <h2 id="pTitle">Paused</h2>
+    <p class="sub" id="pText"></p>
+    <div class="row"><button class="go" id="pMain">Resume</button><button class="go alt" id="pAlt">Restart level</button></div>
+  </div>
+</div>
 <div id="start">
   <div id="tab">ARMAFLO</div>
   <div id="card">
     <div class="line"></div>
     <h1>Flo's First Fix</h1>
-    <p class="sub">Stage 1 – test track. Get Flo to the finish arch.</p>
-    <ul class="how t"><li>Left thumb anywhere on the left side to move</li><li>Jump, then tap again in the air for a double jump</li><li>Spin makes Flo spin (Grab arrives in stage 3)</li></ul>
-    <ul class="how k"><li>Arrow keys or W A S D to move</li><li>Space to jump, then again in the air for a double jump</li><li>E to spin, R to restart</li></ul>
+    <p class="sub">Stage 2 – the tray run. Collect hex nuts and get Flo to the finish arch.</p>
+    <ul class="how t"><li>Left thumb anywhere on the left side to move</li><li>Jump, then tap again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li></ul>
+    <ul class="how k"><li>Arrow keys or W A S D to move</li><li>Space to jump, then again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li><li>E to spin, P to pause, R to restart</li></ul>
     <button id="play" autofocus>Play</button>
   </div>
 </div>
