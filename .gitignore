@@ -3,3 +3,4 @@ dist/
 src/logo.js
 test/*.png
 test/*.jpg
+__pycache__/
