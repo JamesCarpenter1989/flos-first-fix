@@ -1,7 +1,7 @@
 // Flo's First Fix: game loop, player physics, pick-ups, HUD and camera.
 import * as THREE from 'three';
 import { createFlo, animateFlo } from './flo.js';
-import { buildLevel } from './level.js';
+import { buildLevel, HANG } from './level.js';
 import { createInput } from './input.js';
 import { LOGO } from './logo.js';
 
@@ -49,7 +49,9 @@ const input = createInput();
 
 // ---- player ----
 const SPEED = 8.2, ACC = 46, AIR = 26, GRAV = 26, JUMP = 9.5, JUMP2 = 9, STEP = 0.35, HEIGHT = 1.6, RW = 0.35, RS = 0.25, SLIDE = 11, LIVES = 3;
-const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, ground: null, coyote: 0, buffer: 0, jumps: 0, yaw: 0, spin: -1, spinCd: 0, flip: -1, dead: 0, won: 0, deaths: 0, t: 0, safe: level.spawn };
+// trapezes: how close his hands must be to a bar to catch it (along the course, and up or down), the hop he gets for letting go, and how long before he can catch the same bar again
+const CATCH_Z = 1.1, CATCH_Y = 1.0, HOP = 3, REGRAB = 0.45;
+const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, ground: null, coyote: 0, buffer: 0, jumps: 0, yaw: 0, spin: -1, spinCd: 0, flip: -1, dead: 0, won: 0, deaths: 0, t: 0, safe: level.spawn, hang: null, lock: null, lockT: 0, flung: false, oy: 0, oz: 0, tilt: 0 };
 const G = { nuts: 0, washers: 0, lives: LIVES, time: 0, sec: 0, paused: false, over: false };   // the run so far
 const approach = (v, t, d) => v < t ? Math.min(v + d, t) : Math.max(v - d, t);
 const inside = (s, x, z, pad) => !s.gone && z >= s.minZ - pad && z <= s.maxZ + pad && Math.abs(x - s.cxAt(z)) <= s.hw + pad;
@@ -69,6 +71,8 @@ let snapCam = true;
 function place(p, yaw) {
   P.x = p.x; P.y = p.y; P.z = p.z; P.vx = P.vy = P.vz = 0;
   P.grounded = true; P.ground = null; P.jumps = 0; P.spin = P.flip = -1;
+  if (P.hang) P.hang.held = false;
+  P.hang = P.lock = null; P.tilt = 0;
   if (yaw !== undefined) P.yaw = yaw;
   snapCam = true;
 }
@@ -77,6 +81,14 @@ function restart() {
   level.reset(true);
   P.dead = P.won = 0; P.safe = level.spawn; place(level.spawn, 0);
   fade(false); panel();
+}
+
+// let go of the trapeze: he leaves with the speed of the swing, plus a hop if he chose to let go, and still has his air jump
+function letGo(hop) {
+  const t = P.hang, v = (t.L + 1) * t.om;
+  P.vx = 0; P.vz = -v * Math.cos(t.th); P.vy = v * Math.sin(t.th) + hop;
+  t.held = false; t.push = 0; P.hang = null; P.lock = t; P.lockT = REGRAB;
+  P.grounded = false; P.ground = null; P.coyote = 0; P.jumps = 1; P.flung = true;
 }
 
 function tick(dt) {
@@ -88,44 +100,72 @@ function tick(dt) {
   if (free) G.time += dt;
   const ix = free ? input.x : 0, iy = free ? input.y : 0;
 
-  // run; a banked tray slides Flo towards its low side
-  const slide = P.grounded && P.ground ? -P.ground.bankAt(P.z) * SLIDE : 0, acc = (P.grounded ? ACC : AIR) * dt;
-  P.vx = approach(P.vx, ix * SPEED + slide, acc); P.vz = approach(P.vz, -iy * SPEED, acc);
-  const nx = P.x + P.vx * dt;
-  if (blocked(nx, P.z, P.y)) P.vx = 0; else P.x = nx;
-  const nz = P.z + P.vz * dt;
-  if (blocked(P.x, nz, P.y)) P.vz = 0; else P.z = nz;
-  const mx = P.vx - slide, sp = Math.hypot(mx, P.vz);   // his own effort, without the slide
-  if (sp > 0.6) { let d = Math.atan2(mx, P.vz) - P.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); P.yaw += d * (1 - Math.exp(-14 * dt)); }
-
-  // jump, with a little forgiveness at edges and a double jump
-  P.buffer = input.takeJump() && free ? 0.13 : Math.max(0, P.buffer - dt);
-  if (P.grounded) { P.coyote = 0.1; P.jumps = 0; } else P.coyote = Math.max(0, P.coyote - dt);
-  if (P.buffer > 0) {
-    if (P.coyote > 0) { P.vy = JUMP; P.grounded = false; P.coyote = 0; P.buffer = 0; P.jumps = 1; }
-    else if (P.jumps < 2) { P.vy = JUMP2; P.jumps = 2; P.buffer = 0; P.flip = 0; }
-  }
-  if (P.vy > 0 && P.jumps === 1 && !input.jumpHeld) P.vy -= GRAV * 0.9 * dt;   // short tap = short hop
-  P.vy = Math.max(-28, P.vy - GRAV * dt);
-  let ny = P.y + P.vy * dt;
-  if (P.vy <= 0) {
-    const g = ground(P.x, P.z, P.y + STEP);
-    if (g && (ny <= gTop || (P.grounded && gTop >= P.y - STEP))) {
-      P.y = gTop; P.vy = 0; P.grounded = true; P.ground = g; P.flip = -1;
-      if (g.rust && g.touch < 0) g.touch = 0;
-      if (g.safe) {
-        const z = g.spawnZ, cx = g.cxAt(z), x = Math.max(cx - g.hw + 0.6, Math.min(cx + g.hw - 0.6, P.x));
-        P.safe = { x, y: g.topAt(x, z), z };
-      }
-    } else { P.y = ny; P.grounded = false; }
+  let sp = 0;
+  P.lockT = Math.max(0, P.lockT - dt);
+  if (P.hang) {
+    // hanging from a trapeze: Flo goes where the bar goes, and the stick pumps the swing
+    const t = P.hang, k = Math.exp(-16 * dt), jump = input.takeJump();
+    t.push = iy; P.oy *= k; P.oz *= k;
+    P.x += (Math.max(t.px - t.hw + 0.4, Math.min(t.px + t.hw - 0.4, P.x)) - P.x) * (1 - k);
+    P.y = t.by - HANG * Math.cos(t.th) + P.oy; P.z = t.bz - HANG * Math.sin(t.th) + P.oz;
+    let d = Math.PI - P.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); P.yaw += d * (1 - k);
+    if (t.snapped) letGo(0);
+    else if (!free || !input.grab || jump) { letGo(HOP); if (jump && free) P.buffer = 0.13; }
   } else {
-    for (const s of solids) if (!s.oneWay && inside(s, P.x, P.z, RS)) { const b = s.topAt(P.x, P.z) - s.thick; if (b >= P.y + HEIGHT - 0.01 && b < ny + HEIGHT) { ny = b - HEIGHT; P.vy = 0; } }
-    P.y = ny; P.grounded = false;
+    // run; a banked tray slides Flo towards its low side
+    const slide = P.grounded && P.ground ? -P.ground.bankAt(P.z) * SLIDE : 0, acc = (P.grounded ? ACC : AIR) * dt;
+    P.vx = approach(P.vx, ix * SPEED + slide, acc); P.vz = approach(P.vz, -iy * SPEED, acc);
+    const nx = P.x + P.vx * dt;
+    if (blocked(nx, P.z, P.y)) P.vx = 0; else P.x = nx;
+    const nz = P.z + P.vz * dt;
+    if (blocked(P.x, nz, P.y)) P.vz = 0; else P.z = nz;
+    const mx = P.vx - slide;   // his own effort, without the slide
+    sp = Math.hypot(mx, P.vz);
+    if (sp > 0.6) { let d = Math.atan2(mx, P.vz) - P.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); P.yaw += d * (1 - Math.exp(-14 * dt)); }
+
+    // jump, with a little forgiveness at edges and a double jump
+    P.buffer = input.takeJump() && free ? 0.13 : Math.max(0, P.buffer - dt);
+    if (P.grounded) { P.coyote = 0.1; P.jumps = 0; } else P.coyote = Math.max(0, P.coyote - dt);
+    if (P.buffer > 0) {
+      if (P.coyote > 0) { P.vy = JUMP; P.grounded = false; P.coyote = 0; P.buffer = 0; P.jumps = 1; P.flung = false; }
+      else if (P.jumps < 2) { P.vy = JUMP2; P.jumps = 2; P.buffer = 0; P.flip = 0; }
+    }
+    if (P.vy > 0 && P.jumps === 1 && !P.flung && !input.jumpHeld) P.vy -= GRAV * 0.9 * dt;   // short tap = short hop
+    P.vy = Math.max(-28, P.vy - GRAV * dt);
+    let ny = P.y + P.vy * dt;
+    if (P.vy <= 0) {
+      const g = ground(P.x, P.z, P.y + STEP);
+      if (g && (ny <= gTop || (P.grounded && gTop >= P.y - STEP))) {
+        P.y = gTop; P.vy = 0; P.grounded = true; P.ground = g; P.flip = -1;
+        if (g.rust && g.touch < 0) g.touch = 0;
+        if (g.safe) {
+          const z = g.spawnZ, cx = g.cxAt(z), x = Math.max(cx - g.hw + 0.6, Math.min(cx + g.hw - 0.6, P.x));
+          P.safe = { x, y: g.topAt(x, z), z };
+        }
+      } else { P.y = ny; P.grounded = false; }
+    } else {
+      for (const s of solids) if (!s.oneWay && inside(s, P.x, P.z, RS)) { const b = s.topAt(P.x, P.z) - s.thick; if (b >= P.y + HEIGHT - 0.01 && b < ny + HEIGHT) { ny = b - HEIGHT; P.vy = 0; } }
+      P.y = ny; P.grounded = false;
+    }
+
+
+    // catch a trapeze: in the air, Grab held, hands close to the bar
+    if (!P.grounded && free && input.grab) for (const t of level.traps) {
+      if (t.snapped || (t === P.lock && P.lockT > 0) || Math.abs(P.x - t.px) > t.hw + 0.3) continue;
+      const dz = (P.z - t.bz) / CATCH_Z, dy = (P.y + HANG - t.by) / CATCH_Y;
+      if (dz * dz + dy * dy > 1) continue;
+      // his speed along the swing sets it going; the rest of the gap between hands and bar closes over the next few frames
+      t.om = Math.max(-2.2, Math.min(2.2, (-P.vz * Math.cos(t.th) + P.vy * Math.sin(t.th)) / (t.L + 1)));
+      t.held = true; if (t.rust && t.touch < 0) t.touch = 0;
+      P.oy = P.y - (t.by - HANG * Math.cos(t.th)); P.oz = P.z - (t.bz - HANG * Math.sin(t.th));
+      P.hang = t; P.vx = P.vy = P.vz = 0; P.flip = P.spin = -1;
+      break;
+    }
   }
 
   // spin and flip timers
   P.spinCd = Math.max(0, P.spinCd - dt);
-  if (input.takeSpin() && free && P.spin < 0 && P.spinCd <= 0) P.spin = 0;
+  if (input.takeSpin() && free && !P.hang && P.spin < 0 && P.spinCd <= 0) P.spin = 0;
   if (P.spin >= 0) { P.spin += dt / 0.45; if (P.spin >= 1) { P.spin = -1; P.spinCd = 0.12; } }
   if (P.flip >= 0) { P.flip += dt / 0.5; if (P.flip >= 1) P.flip = -1; }
 
@@ -135,6 +175,7 @@ function tick(dt) {
   while (sec < level.sections.length - 1 && P.z < level.sections[sec].z1) sec++;
   if (sec > G.sec && level.sections[sec].hint) toast(level.sections[sec].hint, 3600);
   G.sec = sec;
+  for (const m of level.tips) if (!m.on && P.z < m.z) { m.on = true; toast(m.text, 3600); }
 
   // falling off costs a life; finishing
   if (P.y < P.safe.y - 12 && !P.dead && !G.over) { P.dead = 0.45; P.deaths++; G.lives--; fade(true); }
@@ -148,8 +189,9 @@ function tick(dt) {
   if (!P.won && P.grounded && P.z < level.finish.z + 0.5 && Math.abs(P.y - level.finish.y) < 0.1) { P.won = 1.3; P.spin = 0; }
   if (P.won > 0.01) { P.won = Math.max(0.01, P.won - dt); if (P.won === 0.01) panel('win'); }
 
-  flo.root.position.set(P.x, P.y, P.z); flo.root.rotation.y = P.yaw;
-  animateFlo(flo, { speed: Math.min(1, sp / SPEED), grounded: P.grounded, vy: P.vy, spin: P.spin, flip: P.flip, t: P.t }, dt);
+  P.tilt += ((P.hang ? P.hang.th : 0) - P.tilt) * (1 - Math.exp(-20 * dt));   // hanging, he lines up with the rods
+  flo.root.position.set(P.x, P.y, P.z); flo.root.rotation.set(P.tilt, P.yaw, 0);
+  animateFlo(flo, { speed: Math.min(1, sp / SPEED), grounded: P.grounded, vy: P.vy, spin: P.spin, flip: P.flip, t: P.t, hang: !!P.hang, swing: P.hang ? P.hang.om : 0 }, dt);
   const g = ground(P.x, P.z, P.y + STEP);
   shadow.visible = !!g;
   if (g) {
@@ -160,14 +202,16 @@ function tick(dt) {
 
 // ---- camera: behind Flo, looking into the screen ----
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tp = new THREE.Vector3(), tl = new THREE.Vector3();
-let camY = 0, portrait = false;
+let camY = 0, camWide = 0, portrait = false;
 function updateCamera(dt) {
-  const lowest = P.safe.y - 2.5, y = Math.max(P.y, lowest);
+  // on a trapeze the camera stays level and follows only part of the swing, so the swing can be seen; in the canopy it sits a little further back
+  const t = P.hang, lowest = P.safe.y - 2.5, y = t ? t.py - t.L - HANG : Math.max(P.y, lowest), z = t ? t.pz + (P.z - t.pz) * 0.4 : P.z;
   if (snapCam) camY = y;
-  else if (P.grounded || y < camY) camY += (y - camY) * (1 - Math.exp(-(y < camY ? 10 : 5) * dt));
+  else if (P.grounded || t || y < camY) camY += (y - camY) * (1 - Math.exp(-(y < camY ? 10 : 5) * dt));
   else if (y - camY > 2.6) camY = y - 2.6;
-  tp.set(P.x * 0.55, camY + (portrait ? 5.0 : 2.9), P.z + (portrait ? 9.5 : 5.0));
-  tl.set(P.x * 0.8, camY + 1.3, P.z - 5);
+  camWide += ((level.sections[G.sec].wide ? 1 : 0) - camWide) * (snapCam ? 1 : 1 - Math.exp(-2 * dt));
+  tp.set(P.x * 0.55, camY + (portrait ? 5.0 : 2.9 + 0.5 * camWide), z + (portrait ? 9.5 : 5.0 + 1.3 * camWide));
+  tl.set(P.x * 0.8, camY + 1.3, z - 5);
   if (snapCam) { camPos.copy(tp); camLook.copy(tl); snapCam = false; }
   else { const k = 1 - Math.exp(-8 * dt); camPos.lerp(tp, k); camLook.lerp(tl, k); }
   camera.position.copy(camPos); camera.lookAt(camLook);
@@ -207,7 +251,7 @@ function panel(kind) {
   const [title, text, main, alt] = {
     pause: ['Paused', level.sections[G.sec].name + ' · ' + stats, 'Resume', 'Restart level'],
     over: ['Out of lives', 'Flo goes back to the depot gate with ' + LIVES + ' lives.', 'Try again', ''],
-    win: ['Tray run complete', stats + ' · Lives left ' + G.lives, 'Play again', ''],
+    win: ['Trapeze canopy complete', stats + ' · Lives left ' + G.lives, 'Play again', ''],
   }[kind];
   $('pTitle').textContent = title; $('pText').textContent = text; $('pMain').textContent = main;
   $('pAlt').textContent = alt; $('pAlt').hidden = !alt;
@@ -257,7 +301,7 @@ $('play').addEventListener('click', () => {
 
 if (TEST) {
   window.__flo = {
-    P, G, solids, level, begin, restart, panel, info: renderer.info.render,
+    P, G, solids, level, input, begin, restart, panel, info: renderer.info.render,
     sim(n, bot) { for (let i = 0; i < n && !G.paused; i++) { const c = bot ? bot() : {}; input.sim = c; if (c.jump) input.press('jump'); if (c.spin) input.press('spin'); tick(1 / 60); } },
     shot() { snapCam = true; draw(1); },
   };

@@ -96,15 +96,15 @@ export function createFlo(logoSrc) {
   add(tail2, sph(0.12), M.cream, 0, 0.04, -0.33, 1, 1, 1.25);
   root.scale.setScalar(1.12);
 
-  return { root, body, head, eyes, armA, armB, legA, legB, tail, tail2, a: { phase: 0, lean: 0, bob: 0 } };
+  return { root, body, head, eyes, armA, armB, legA, legB, tail, tail2, a: { phase: 0, lean: 0, bob: 0, head: 0 } };
 }
 
 const ease = t => t * t * (3 - 2 * t);
 
-// s: { speed 0..1, grounded, vy, spin (-1 or 0..1), flip (-1 or 0..1), t }
+// s: { speed 0..1, grounded, vy, spin (-1 or 0..1), flip (-1 or 0..1), t, hang, swing (how fast the trapeze is turning) }
 export function animateFlo(f, s, dt) {
   const a = f.a, k = 1 - Math.exp(-14 * dt);
-  let legA = 0, legB = 0, armA = 0, armB = 0, armZ = 0.14, lean = 0, bob = 0, tailX = 0, tailY = Math.sin(s.t * 3) * 0.3;
+  let legA = 0, legB = 0, armA = 0, armB = 0, armZ = 0.14, armLen = 1, armY = 0.2, headX = 0, lean = 0, bob = 0, tailX = 0, tailY = Math.sin(s.t * 3) * 0.3;
   if (s.grounded) {
     if (s.speed > 0.05) {
       a.phase += dt * (7 + 9 * s.speed);
@@ -122,16 +122,21 @@ export function animateFlo(f, s, dt) {
     lean = up ? 0.1 : -0.08; tailX = up ? -0.45 : 0.55;
   }
   if (s.spin >= 0) { armZ = 1.45; armA = armB = 0; legA = 0.25; legB = -0.25; }
+  if (s.hang) {   // hanging from a bar: arms up and stretched so his hands clear his head, head tipped forward, legs and tail trailing behind the swing
+    const trail = Math.max(-0.6, Math.min(0.6, s.swing * 0.3));
+    armA = armB = -Math.PI; armZ = 0.4; armLen = 1.65; armY = 0.37; headX = 0.3; legA = trail + 0.12; legB = trail - 0.12; lean = 0; tailX = trail; tailY *= 0.4;
+  }
   const L = (o, p, v) => { o[p] += (v - o[p]) * k; };
   L(f.legA.rotation, 'x', legA); L(f.legB.rotation, 'x', legB);
   L(f.armA.rotation, 'x', armA); L(f.armB.rotation, 'x', armB);
   L(f.armA.rotation, 'z', armZ); L(f.armB.rotation, 'z', -armZ);
+  for (const arm of [f.armA, f.armB]) { L(arm.scale, 'y', armLen); L(arm.position, 'y', armY); }
   L(f.tail.rotation, 'x', tailX); L(f.tail.rotation, 'y', tailY); f.tail2.rotation.y = f.tail.rotation.y * 1.2;
-  L(a, 'lean', lean); L(a, 'bob', bob);
+  L(a, 'lean', lean); L(a, 'bob', bob); L(a, 'head', headX);
   f.body.position.y = 0.75 + a.bob;
   f.body.rotation.x = a.lean + (s.flip >= 0 ? ease(s.flip) * Math.PI * 2 : 0);
   f.body.rotation.y = s.spin >= 0 ? ease(s.spin) * Math.PI * 6 : 0;
-  f.head.rotation.x = -a.lean * 0.6;
+  f.head.rotation.x = -a.lean * 0.6 + a.head;
   const blink = (s.t % 3.4) < 0.12 ? 0.12 : 1;
   f.eyes[0].scale.y = f.eyes[1].scale.y = blink;
 }

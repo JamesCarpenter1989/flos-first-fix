@@ -1,9 +1,9 @@
-// Keyboard and touch controls. Read x/y (move), jumpHeld, takeJump() and takeSpin() each frame.
+// Keyboard and touch controls. Read x/y (move), jumpHeld, grab (held), takeJump() and takeSpin() each frame.
 export function createInput() {
-  const st = { x: 0, y: 0, jumpHeld: false, enabled: false, sim: null };
+  const st = { x: 0, y: 0, jumpHeld: false, grab: false, enabled: false, sim: null };
   const keys = new Set(), $ = id => document.getElementById(id);
-  let sx = 0, sy = 0, tHeld = false, qJump = false, qSpin = false, qRestart = false;
-  const GAME = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyX', 'KeyR', 'ShiftLeft', 'ShiftRight'];
+  let sx = 0, sy = 0, qJump = false, qSpin = false, qRestart = false;
+  const GAME = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyX', 'KeyR', 'KeyG', 'KeyF', 'ShiftLeft', 'ShiftRight'];
   const has = (a, b) => keys.has(a) || keys.has(b) ? 1 : 0;
 
   addEventListener('keydown', e => {
@@ -46,27 +46,39 @@ export function createInput() {
   zone.addEventListener('pointerup', end);
   zone.addEventListener('pointercancel', end);
 
-  const btn = (id, down, up) => {
-    const b = $(id);
-    b.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      try { b.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
-      b.classList.add('down'); down();
-    });
-    const u = () => { b.classList.remove('down'); if (up) up(); };
-    b.addEventListener('pointerup', u); b.addEventListener('pointercancel', u);
+  // right-hand buttons. A thumb can roll from one button onto the next without lifting (Jump, then across to Grab),
+  // and a button stays held if the thumb drifts off it, until the thumb lifts.
+  const BTNS = ['bJump', 'bSpin', 'bGrab'], ptr = new Map();   // pointer id -> { on: the button under it, jumped: it has pressed Jump }
+  const under = (x, y) => {
+    let best = '', bd = 10;
+    for (const id of BTNS) { const r = $(id).getBoundingClientRect(), d = Math.hypot(x - r.left - r.width / 2, y - r.top - r.height / 2) - r.width / 2; if (d < bd) { bd = d; best = id; } }
+    return best;
   };
-  btn('bJump', () => { qJump = true; tHeld = true; }, () => { tHeld = false; });
-  btn('bSpin', () => { qSpin = true; });
-  btn('bGrab', () => {});
+  const go = (p, id) => {
+    if (!id || p.on === id) return;
+    if (p.on) $(p.on).classList.remove('down');
+    p.on = id; $(id).classList.add('down');
+    if (id === 'bJump') { qJump = true; p.jumped = true; } else if (id === 'bSpin') qSpin = true;
+  };
+  for (const id of BTNS) $(id).addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+    const p = { on: '', jumped: false };
+    ptr.set(e.pointerId, p); go(p, id);
+  });
+  addEventListener('pointermove', e => { const p = ptr.get(e.pointerId); if (p) go(p, under(e.clientX, e.clientY)); });
+  const lift = e => { const p = ptr.get(e.pointerId); if (p) { $(p.on).classList.remove('down'); ptr.delete(e.pointerId); } };
+  addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+  const thumb = f => { for (const p of ptr.values()) if (f(p)) return true; return false; };
 
   st.poll = () => {
-    if (st.sim) { st.x = st.sim.x || 0; st.y = st.sim.y || 0; st.jumpHeld = !!st.sim.held; return; }
+    if (st.sim) { st.x = st.sim.x || 0; st.y = st.sim.y || 0; st.jumpHeld = !!st.sim.held; st.grab = !!st.sim.grab; return; }
     let x = sx + has('ArrowRight', 'KeyD') - has('ArrowLeft', 'KeyA');
     let y = sy + has('ArrowUp', 'KeyW') - has('ArrowDown', 'KeyS');
     const l = Math.hypot(x, y);
     if (l > 1) { x /= l; y /= l; }
-    st.x = x; st.y = y; st.jumpHeld = tHeld || keys.has('Space');
+    st.x = x; st.y = y; st.jumpHeld = thumb(p => p.jumped) || keys.has('Space');
+    st.grab = thumb(p => p.on === 'bGrab') || has('KeyG', 'KeyF') + has('ShiftLeft', 'ShiftRight') > 0;   // G is the key shown on screen: tapping Shift over and over sets off Sticky Keys on Windows
   };
   st.takeJump = () => { const v = qJump; qJump = false; return v; };
   st.takeSpin = () => { const v = qSpin; qSpin = false; return v; };

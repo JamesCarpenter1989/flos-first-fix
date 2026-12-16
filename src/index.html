@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Flo's First Fix</title>
-<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, along slabs and tilting cable tray above a ruined jungle, jumping gaps, crossing rusty tray that drops away and collecting hex nuts and washers on the way to the finish arch. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard. Stage 2 build: the tray run.">
+<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, along slabs and tilting cable tray above a ruined jungle, jumping gaps, crossing rusty tray that drops away, swinging from channel trapezes on threaded rod and collecting hex nuts and washers on the way to the finish arch. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard. Stage 3 build: the tray run and the trapeze canopy.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -31,7 +31,7 @@ body.play #hud{display:block}
 #bPause{pointer-events:auto;width:44px;height:44px;padding:0;border:0;border-radius:10px;background:rgba(0,4,33,.72);display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
 #bPause i{width:5px;height:16px;background:#fff;border-radius:1px}
 @media (max-width:620px){.hc{top:calc(66px + env(safe-area-inset-top))}}
-#keys{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);white-space:nowrap;transition:opacity .6s;pointer-events:none}
+#keys{position:fixed;bottom:14px;left:3vw;right:3vw;width:fit-content;margin:0 auto;text-align:center;transition:opacity .6s;pointer-events:none}
 #keys.off,body.touch #keys{opacity:0}
 #rot{display:none;position:fixed;top:calc(128px + env(safe-area-inset-top));left:14px;right:14px;text-align:center;pointer-events:none}
 #touch{display:none}
@@ -43,7 +43,7 @@ body.touch #touch{display:block}
 .btn{position:fixed;border-radius:50%;border:3px solid #fff;color:#fff;font:600 15px Inter,system-ui,sans-serif;letter-spacing:-.02em;padding:0;touch-action:none}
 .btn.down{transform:scale(.92);filter:brightness(1.15)}
 #bJump{right:calc(22px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));width:92px;height:92px;background:#ED721A;font-size:18px}
-#bGrab{right:calc(124px + env(safe-area-inset-right));bottom:calc(26px + env(safe-area-inset-bottom));width:66px;height:66px;background:#024892;opacity:.4}
+#bGrab{right:calc(124px + env(safe-area-inset-right));bottom:calc(26px + env(safe-area-inset-bottom));width:66px;height:66px;background:#024892}
 #bSpin{right:calc(60px + env(safe-area-inset-right));bottom:calc(122px + env(safe-area-inset-bottom));width:60px;height:60px;background:#005CA9}
 #toast{position:fixed;top:20%;left:50%;transform:translateX(-50%);font-weight:600;font-size:16px;padding:8px 16px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
 #toast.on{opacity:1}
@@ -87,12 +87,12 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
   </div>
 </div>
 <div id="rot"><span class="pill">Turn your phone sideways for the best view</span></div>
-<div id="keys" class="pill">Arrow keys or W A S D to move · Space to jump, again in the air for a double jump · E to spin · P to pause · R to restart</div>
+<div id="keys" class="pill">Arrow keys or W A S D to move · Space to jump, again in the air for a double jump · Hold G to grab a trapeze · E to spin · P to pause · R to restart</div>
 <div id="touch">
   <div id="stickZone"></div>
   <div id="stick"><div id="knob"></div></div>
   <button class="btn" id="bSpin">Spin</button>
-  <button class="btn" id="bGrab" aria-label="Grab, coming in stage 3">Grab</button>
+  <button class="btn" id="bGrab">Grab</button>
   <button class="btn" id="bJump">Jump</button>
 </div>
 <div id="toast" class="pill" role="status"></div>
@@ -110,9 +110,9 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
   <div id="card">
     <div class="line"></div>
     <h1>Flo's First Fix</h1>
-    <p class="sub">Stage 2 – the tray run. Collect hex nuts and get Flo to the finish arch.</p>
-    <ul class="how t"><li>Left thumb anywhere on the left side to move</li><li>Jump, then tap again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li></ul>
-    <ul class="how k"><li>Arrow keys or W A S D to move</li><li>Space to jump, then again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li><li>E to spin, P to pause, R to restart</li></ul>
+    <p class="sub">Stage 3 – the trapeze canopy. Collect hex nuts and get Flo to the finish arch.</p>
+    <ul class="how t"><li>Left thumb anywhere on the left side to move</li><li>Jump, then tap again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li><li>Trapezes: jump, then hold Grab to catch the bar. Let go to fly off</li></ul>
+    <ul class="how k"><li>Arrow keys or W A S D to move</li><li>Space to jump, then again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li><li>Trapezes: jump, then hold G to catch the bar. Let go to fly off</li><li>E to spin, P to pause, R to restart</li></ul>
     <button id="play" autofocus>Play</button>
   </div>
 </div>

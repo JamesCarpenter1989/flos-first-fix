@@ -19,6 +19,7 @@ const MAT = {
   haze: new THREE.MeshBasicMaterial({ color: 0x94794f, fog: false }), sun: new THREE.MeshBasicMaterial({ color: 0xf8d49a, fog: false }),
   tray: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
   pick: [mat(0xd9dde2, { emissive: 0x2a2e33 }), mat(0xc0d1e4, { emissive: 0x23303d })],
+  beam: mat(0x575a5e), rod: new THREE.MeshLambertMaterial({ color: 0xffffff }),
 };
 const BOX = new THREE.BoxGeometry(1, 1, 1), ICO = new THREE.IcosahedronGeometry(1, 1);
 const CYL = new THREE.CylinderGeometry(0.6, 1, 1, 7), CONE = new THREE.ConeGeometry(1, 1, 5);
@@ -78,6 +79,27 @@ class Tray {
   topAt(x, z) { return this.y0 + (this.y1 - this.y0) * this.u(z) + (x - this.cxAt(z)) * this.bankAt(z); }
 }
 
+// A channel trapeze: a length of slotted channel hanging on two threaded rods from a beam overhead.
+// It is a pendulum that swings along the course: th = its angle (+ = swung forwards), om = how fast that is changing.
+// px, py, pz = where the rods are fixed. L = rod length. hw = half the bar's width. rust = a rod snaps SNAP_AFTER seconds after Flo first grabs it.
+export const HANG = 2.05;   // how far Flo's hands are above his feet when he hangs
+const BAR_H = 3.15, SNAP_AFTER = 1.2, PUMP = 4, SWING_MAX = 0.8;
+class Trapeze {
+  constructor(o) { Object.assign(this, { L: 3.4, hw: 1, rust: false }, o); this.reset(); }
+  reset() { this.th = this.om = this.push = this.snapT = 0; this.held = this.snapped = false; this.touch = -1; }
+  get by() { return this.py - this.L * Math.cos(this.th); }
+  get bz() { return this.pz - this.L * Math.sin(this.th); }
+  step(dt) {
+    // with Flo on it the weight hangs lower, so it swings more slowly. His stick (push) pumps it, less and less as the swing nears SWING_MAX. Left alone it settles.
+    const k = 26 / (this.L + 1), full = (0.5 * this.om * this.om + k * (1 - Math.cos(this.th))) / (k * (1 - Math.cos(SWING_MAX)));
+    const a = this.held ? -k * Math.sin(this.th) + this.push * PUMP * Math.max(0, 1 - full) - 0.2 * this.om : -26 / this.L * Math.sin(this.th) - 1.6 * this.om;
+    this.om += a * dt; this.th += this.om * dt;
+    if (Math.abs(this.th) > 1.3) { this.th = Math.sign(this.th) * 1.3; this.om = 0; }
+    if (this.snapped) this.snapT += dt;
+    else if (this.touch >= 0 && (this.touch += dt) > SNAP_AFTER) this.snapped = true;
+  }
+}
+
 // Section 1 stand-in: the stage 1 test track, until the real Depot gate is built.
 // x = centre, y = top, z = near edge, len runs into the screen (-z), w = width, t = thickness, nuts = hex nuts along it.
 const DEPOT = [
@@ -122,6 +144,36 @@ const TRAY_RUN = [
   { len: 8, w: 1.8, nuts: [1, 0] },
   { gap: 3, len: 12, rise: -1.5 },
 ];
+
+// Section 3, the trapeze canopy. Like the tray run, each item starts from where the one before ended.
+// trap: a trapeze this many metres on. land: a platform whose near edge is this many metres on; len and w are its size.
+// shift (+ right) and rise (+ up) move the course from this item on. rust: 1 = a rod snaps. L = rod length (3.4).
+// nuts on a trapeze = hex nuts in the air between it and the next item; washer: 1 = a washer up there too. tip = a message as he reaches a platform.
+// Spacing that the swing reaches with room to spare: 4 from a platform to the first trapeze, 6.5 between trapezes (6 if the next one is higher), 6 on to a platform.
+const CANOPY = [
+  { trap: 4, nuts: 2 }, { land: 6, len: 7, nuts: 2 },
+  { trap: 4 }, { trap: 6.5, nuts: 2 }, { land: 6, len: 6 },
+  { trap: 4, shift: -1.5 }, { trap: 6, shift: 1.5, rise: 0.5, nuts: 2 }, { trap: 6, shift: 1.5, rise: 0.5, washer: 1 }, { land: 6, len: 6, nuts: 2, tip: 'Rusty rods snap. Swing once and let go.' },
+  { trap: 4, rust: 1, nuts: 2 }, { land: 6, len: 6 },
+  { trap: 4 }, { trap: 6.5, rust: 1, nuts: 2 }, { trap: 6.5, shift: -1.5 }, { trap: 6.5, rust: 1, washer: 1 }, { land: 6, len: 6, nuts: 2 },
+  { trap: 4, shift: -1.5, rise: -0.5, nuts: 2 }, { trap: 6.5, shift: -1.5, rise: -0.5 }, { trap: 6.5, shift: 1.5, rise: -0.5, nuts: 2 }, { land: 6, len: 6 },
+  { trap: 4, rust: 1 }, { trap: 6.5, rust: 1, nuts: 3 }, { trap: 6.5, shift: 1.5 }, { trap: 6.5, rust: 1, washer: 1 }, { trap: 6.5, nuts: 2 },
+  { land: 6, len: 14, w: 7 },
+];
+
+// One geometry from a list of plain boxes: [x, y, z, size x, size y, size z, colour].
+function boxesGeo(list) {
+  const src = BOX.toNonIndexed().attributes.position.array, pos = [], col = [], c = new THREE.Color();
+  for (const [x, y, z, sx, sy, sz, hex] of list) {
+    c.set(hex);
+    for (let i = 0; i < src.length; i += 3) { pos.push(x + src[i] * sx, y + src[i + 1] * sy, z + src[i + 2] * sz); col.push(c.r, c.g, c.b); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
 
 // Corner order for one bar of tray: near face a-lo, b-lo, b-hi, a-hi, then the same on the far face.
 const HEX = [0, 1, 2, 0, 2, 3, 5, 4, 7, 5, 7, 6, 3, 2, 6, 3, 6, 7, 0, 5, 1, 0, 4, 5, 0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2];
@@ -225,13 +277,52 @@ export function buildLevel(scene) {
   }
   const moving = trays.filter(t => t.rock || t.rust);
 
-  // the end of this build: a slab with the finish arch
-  slab({ x: c.x, y: c.y, z: c.z, len: 14, w: 7 }, 1, false);
-  const finish = { z: c.z - 8, y: c.y }, span = 79 - c.z;   // scenery runs from z = 25 to 40 m past the last slab
+  // the tray run ends on a slab, where the canopy starts
+  const blob = (x, y, z, s) => put(ICO, MAT.leaf[r() * MAT.leaf.length | 0], x, y, z, s * (0.85 + r() * 0.3), s * (0.6 + r() * 0.3), s * (0.85 + r() * 0.3), r() * 3, r() * 3, r() * 3);
+  slab({ x: c.x, y: c.y, z: c.z, len: 14, w: 7 }, 1, true);
+  const z2 = c.z - 4;
+  arch(c.x, c.y, z2, 'Trapeze canopy');
+  c.z -= 14;
+
+  // section 3
+  // the ruined frame a trapeze hangs from: a beam on two posts, with vines and a clump of leaves
+  function frame(t) {
+    box(MAT.beam, t.px, t.py + 0.17, t.pz, 9.8, 0.34, 0.4);
+    for (const sx of [-4.7, 4.7]) box(MAT.beam, t.px + sx, (t.py + DEEP) / 2, t.pz, 0.42, t.py - DEEP, 0.42);
+    for (const sx of [-1, 1]) { const vl = 1 + r() * 2.5; box(MAT.vine, t.px + sx * (1.8 + r() * 2.4), t.py - vl / 2, t.pz + 0.21, 0.12, vl, 0.05); }
+    blob(t.px + (r() < 0.5 ? -1 : 1) * (2.6 + r() * 2), t.py + 0.8, t.pz, 1.1 + r() * 0.7);
+  }
+  const traps = [], tips = [], route = [];
+  CANOPY.forEach((s, i) => {
+    c.x += s.shift || 0; c.y += s.rise || 0;
+    if (s.trap) {
+      c.z -= s.trap;
+      const L = s.L || 3.4, t = new Trapeze({ px: c.x, py: c.y + BAR_H + L, pz: c.z, L, rust: !!s.rust });
+      traps.push(t); frame(t);
+      // to = where his middle is as he reaches for the bar; from = where it is as he lets go at the front of the swing
+      route.push({ s, to: [c.x, c.y + 1.95, c.z + 0.8], from: [c.x, c.y + 2.9, c.z - 3.2] });
+    } else {
+      const z = c.z - s.land;
+      slab({ x: c.x, y: c.y, z, len: s.len, w: s.w || 4.5, nuts: s.nuts }, i, i < CANOPY.length - 1);
+      if (s.tip) tips.push({ z, text: s.tip, on: false });
+      route.push({ s, to: [c.x, c.y + 1.4, z - 1] });
+      c.z = z - s.len;
+    }
+  });
+  // nuts and washers in the air: an arc from where he lets go of one trapeze to the next thing along
+  route.forEach((a, i) => {
+    const b = route[i + 1], n = a.s.nuts || 0;
+    if (!a.from || !b) return;
+    const at = (f, up) => [0, 1, 2].map(k => a.from[k] + (b.to[k] - a.from[k]) * f + (k === 1 ? 3.2 * f * (1 - f) + up : 0));
+    for (let k = 0; k < n; k++) pick(...at((k + 1) / (n + 1), 0));
+    if (a.s.washer) pick(...at(0.45, 0.5), 1);
+  });
+
+  // the end of this build: the last platform, with the finish arch
+  const finish = { z: c.z + 6, y: c.y }, span = 65 - c.z;   // scenery runs from z = 25 to 40 m past the last slab
   arch(c.x, c.y, finish.z, 'Finish');
 
   // jungle floor far below, with a carpet of treetops
-  const blob = (x, y, z, s) => put(ICO, MAT.leaf[r() * MAT.leaf.length | 0], x, y, z, s * (0.85 + r() * 0.3), s * (0.6 + r() * 0.3), s * (0.85 + r() * 0.3), r() * 3, r() * 3, r() * 3);
   box(MAT.floor, 0, DEEP - 0.5, 25 - span / 2, 600, 1, span + 400);
   for (let i = 0; i < span * 0.47; i++) blob((r() - 0.5) * 80, DEEP + r() * 7, 25 - r() * span, 3.5 + r() * 4);
 
@@ -280,14 +371,29 @@ export function buildLevel(scene) {
   });
   const shear = (m, b, cx, dy) => { m.matrix.set(1, 0, 0, 0, b, 1, 0, dy - b * cx, 0, 0, 1, 0, 0, 0, 0, 1); m.matrixWorldNeedsUpdate = true; };
 
+  // trapezes: all the rods are one instanced mesh and all the bars another. Three rod instances each: left rod, right rod, and the stub left behind when the right one snaps.
+  // The bar's own origin is at the foot of the left rod, so when the right rod snaps the bar swings down from there.
+  const RX = 0.75, slots = [-0.6, -0.3, 0, 0.3, 0.6].map(x => [RX + x, -0.065, 0.066, 0.17, 0.04, 0.012, 0x5b6168]), caps = [-0.27, 1.77].map(x => [x, -0.065, 0, 0.06, 0.17, 0.17, 0xED721A]);
+  const barGeo = boxesGeo([[RX, -0.065, 0, 2, 0.13, 0.13, 0xa9b0b5], ...slots, ...caps, [0, -0.16, 0, 0.09, 0.06, 0.09, 0x7d848c], [RX * 2, -0.16, 0, 0.09, 0.06, 0.09, 0x7d848c]]);
+  const rods = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6), MAT.rod, traps.length * 3), bars = new THREE.InstancedMesh(barGeo, MAT.tray, traps.length);
+  const piv = new THREE.Object3D(), rodA = new THREE.Object3D(), rodB = new THREE.Object3D(), stub = new THREE.Object3D(), barG = new THREE.Object3D(), tc = new THREE.Color();
+  piv.add(rodA, stub, barG); barG.add(rodB);
+  traps.forEach((s, i) => {
+    for (let k = 0; k < 3; k++) rods.setColorAt(i * 3 + k, tc.set(s.rust ? 0x8a5a3a : 0x9aa2a8));
+    bars.setColorAt(i, tc.set(s.rust ? 0xc9875c : 0xffffff));
+  });
+  for (const im of [rods, bars]) { im.frustumCulled = false; scene.add(im); }
+
   return {
-    solids, pickups, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
+    solids, pickups, traps, tips, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
     sections: [
       { name: 'Depot gate', z0: 2, z1 },
-      { name: 'Tray run', z0: z1, z1: finish.z, hint: 'Steer against the tilt. Rusty tray drops away.' },
+      { name: 'Tray run', z0: z1, z1: z2, hint: 'Steer against the tilt. Rusty tray drops away.' },
+      { name: 'Trapeze canopy', z0: z2, z1: finish.z, hint: 'Jump, then hold Grab to catch a trapeze. Let go to fly off.', wide: true },
     ],
-    // game time: rocking trays rock, rusty ones count down and fall
+    // game time: rocking trays rock, rusty ones count down and fall, trapezes swing
     step(t, dt) {
+      for (const s of traps) s.step(dt);
       for (const s of moving) {
         if (s.rock) s.rb = s.rock * Math.sin(t * 1.5);
         else if (s.touch >= 0) {
@@ -299,7 +405,8 @@ export function buildLevel(scene) {
     // put back what fell; with all = true, the pick-ups as well
     reset(all) {
       for (const s of moving) { s.touch = -1; s.gone = false; s.drop = s.fallV = 0; }
-      if (all) for (const p of pickups) { p.got = p.hid = false; p.pop = 0; }
+      for (const s of traps) s.reset();
+      if (all) { for (const p of pickups) { p.got = p.hid = false; p.pop = 0; } for (const p of tips) p.on = false; }
     },
     // drawing
     update(t, pz, dt) {
@@ -313,6 +420,19 @@ export function buildLevel(scene) {
         else if (pz - s.maxZ < 7 && pz > s.minZ) b = Math.sin(t * 60 + s.maxZ) * 0.018;
         shear(s.mesh, b, s.x0, dy);
       }
+      traps.forEach((s, i) => {
+        // a rusty one rattles once he has grabbed it; when its right rod snaps the bar swings down on the left one
+        const shake = s.touch >= 0 && !s.snapped ? Math.sin(t * 70) * (0.015 + 0.04 * s.touch / SNAP_AFTER) : 0, cut = s.snapped ? 0.7 : 0;
+        piv.position.set(s.px, s.py, s.pz); piv.rotation.set(s.th, 0, shake);
+        rodA.position.set(-RX, -s.L / 2, 0); rodA.scale.set(1, s.L, 1);
+        barG.position.set(-RX, -s.L, 0); barG.rotation.z = s.snapped ? -1.45 * (1 - Math.exp(-2.5 * s.snapT) * Math.cos(7 * s.snapT)) : 0;
+        rodB.position.set(RX * 2, (s.L - cut) / 2, 0); rodB.scale.set(1, s.L - cut, 1);
+        stub.position.set(RX, -cut / 2, 0); stub.scale.set(1, cut || 1e-4, 1);
+        piv.updateMatrixWorld(true);
+        rods.setMatrixAt(i * 3, rodA.matrixWorld); rods.setMatrixAt(i * 3 + 1, rodB.matrixWorld); rods.setMatrixAt(i * 3 + 2, stub.matrixWorld);
+        bars.setMatrixAt(i, barG.matrixWorld);
+      });
+      rods.instanceMatrix.needsUpdate = bars.instanceMatrix.needsUpdate = true;
       for (const p of pickups) {
         let k = 1, y = p.y + Math.sin(t * 2.4 + p.z) * 0.07;
         if (p.got) {
