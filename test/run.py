@@ -1,26 +1,40 @@
-"""Headless check: a bot plays the level, frames are captured into one contact sheet, then lives and game over are checked."""
-import json, os
+"""Headless check: a bot plays the level, frames are captured into one contact sheet, then trapezes, checkpoint, lives and game over are checked."""
+import json, os, threading, http.server, socketserver
 from playwright.sync_api import sync_playwright
 from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # The bot follows the solids in order. It jumps only where there is a gap or a step, and double jumps for long gaps and high steps.
-# Where trapezes hang between two solids it holds Grab, and lets go of each one on the forward swing at the angle __rel (or at the top of the swing if it never gets that far).
+# Where trapezes hang between two solids it plays like one thumb on a phone: one button at a time, never Jump and Grab together, and no steering sideways at all (the game has to line him up).
+# It lets go of each trapeze on the forward swing at the angle __rel (or at the top of the swing if it never gets that far), and its thumb is off the button for 0.15 s.
+# __mode: 'hold' = hold Grab and let Flo leap by himself. 'react' = press Grab 0.2 s after the bar starts to glow. 'manual' = a short tap on Jump at the edge, then Grab 0.2 s later.
+# 'tap' = a quick tap on Grab 0.2 s after the bar starts to glow, never a hold. __wait = frames the thumb is off the button after letting go (9, or more for a slow thumb). __stick = how far the stick is pushed.
 BOT = r"""
-(() => { const F = window.__flo, S = F.solids, TR = F.level.traps, P = F.P, G = F.G; let cur = 0; window.__T = TR; window.__rel = 0.55; const cl = (v, a, b) => Math.max(a, Math.min(b, v));
-  window.__cur = () => cur;
+(() => { const F = window.__flo, S = F.solids, TR = F.level.traps, P = F.P, G = F.G; let cur = 0, wait = 0, seen = 0, down = false, jt = -1, tap = 0; const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  window.__T = TR; window.__rel = 0.55; window.__mode = 'hold'; window.__wait = 9; window.__stick = 1; window.__cur = () => cur;
   window.__bot = () => {
     const on = P.grounded ? S.indexOf(P.ground) : -1;
     if (on >= 0) cur = on;
     const c = S[cur], last = cur === S.length - 1, n = S[Math.min(cur + 1, S.length - 1)];
     const cc = c.cxAt(P.z - 1), nx = n.cxAt(n.maxZ - 0.6), gap = c.minZ - n.maxZ;
     const rise = n.topAt(nx, n.maxZ) - c.topAt(c.cxAt(c.minZ), c.minZ), hop = !last && (gap > 0.3 || Math.abs(rise) > 0.3);
-    const tr = TR.filter(t => t.pz < c.minZ && t.pz > n.maxZ), ahead = tr.find(t => t !== P.hang && !t.snapped && t.pz < P.z - 0.5);
-    const tx = !P.grounded ? (ahead ? ahead.px : nx) : hop ? cl(tr[0] ? tr[0].px : nx, cc - c.hw + .5, cc + c.hw - .5) : cc;
-    const o = { x: cl((tx - P.x) * 2.5, -1, 1), y: 1, held: true, jump: false, grab: tr.length > 0 };
-    if (P.hang) { const t = P.hang; if ((t.om > 0 && t.th >= window.__rel) || (t.th > 0.2 && t.om <= 0.05)) o.grab = false; return o; }
+    const tr = TR.filter(t => t.pz < c.minZ && t.pz > n.maxZ);
+    const tx = !P.grounded ? nx : hop ? cl(nx, cc - c.hw + .5, cc + c.hw - .5) : cc;
+    const o = { x: cl((tx - P.x) * 2.5, -1, 1), y: 1, held: true, jump: false, grab: false };
+    if (tr.length) {
+      const m = window.__mode; o.held = false;
+      o.x = 0; o.y = window.__stick;
+      if (P.hang) { const t = P.hang; wait = window.__wait; seen = 0; down = false; jt = -1; o.grab = m !== 'tap' && !((t.om > 0 && t.th >= window.__rel) || (t.th > 0.2 && t.om <= 0.05)); return o; }
+      if (wait > 0) { wait--; return o; }
+      if (m === 'react') { if (!down) { seen = P.reach ? seen + 1 : 0; down = seen >= 12; } o.grab = down; }
+      else if (m === 'tap') { if (!down) { seen = P.reach ? seen + 1 : 0; if (seen >= 12) { down = true; tap = 4; } } o.grab = tap-- > 0; }
+      else if (m === 'manual' && P.grounded) { if (P.z - c.minZ < 0.55) { o.jump = true; jt = 0; } }
+      else if (m === 'manual' && jt >= 0) { jt++; o.held = jt < 5; o.grab = jt >= 12; }
+      else o.grab = true;
+      return o;
+    }
     if (hop && P.grounded && P.z - c.minZ < 0.55) o.jump = true;
-    else if (!tr.length && hop && !P.grounded && P.jumps === 1 && P.vy < 0.5 && (rise > 1.6 || gap > 5)) o.jump = true;
+    else if (hop && !P.grounded && P.jumps === 1 && P.vy < 0.5 && (rise > 1.6 || gap > 5)) o.jump = true;
     return o; };
   // tray pieces by kind, so the checks below survive changes to the course
   const T = S.filter(s => s.oneWay), SET = { tray: T, rust: T.filter(s => s.rust), rock: T.filter(s => s.rock) };
@@ -29,30 +43,43 @@ BOT = r"""
   window.__until = (cond, max) => { let i = 0; for (; i < max && !cond() && !G.paused; i++) F.sim(1, window.__bot); return i; };
   window.__st = () => ({ cur, z: +P.z.toFixed(1), deaths: P.deaths, won: P.won, nuts: G.nuts, washers: G.washers, lives: G.lives, time: +G.time.toFixed(1), sec: G.sec, paused: G.paused,
     panel: document.getElementById('panel').hidden ? '' : document.getElementById('pTitle').textContent + ' | ' + document.getElementById('pText').textContent });
-  // stand Flo on tray piece k, part-way along, and leave him alone for n frames
   // put Flo's hands on trapeze k of the rusty or the plain ones and hold Grab for n frames, pushing the stick by y
   window.__hang = (rust, k, n, y) => { const t = TR.filter(t => t.rust === rust)[k]; if (!P.hang) { P.x = t.px; P.z = t.pz + 0.3; P.y = t.by - 2.05; P.vx = P.vy = P.vz = 0; P.grounded = false; }
     F.sim(n, () => ({ grab: true, y: y || 0 })); return { hanging: !!P.hang, snapped: t.snapped, lives: G.lives, th: +t.th.toFixed(2) }; };
+  // throw Flo off the side and wait for the fall to cost a life
+  window.__drop = () => { const d = P.deaths; P.x += 30; P.grounded = false; for (let i = 0; i < 600 && P.deaths === d; i++) F.sim(1); F.sim(40); return G.lives; };
+  // stand Flo on tray piece k, part-way along, and leave him alone for n frames
   window.__stand = (set, k, u, n) => { const s = SET[set][k], z = s.maxZ - u * s.len, x = s.cxAt(z); P.x = x; P.z = z; P.y = s.topAt(x, z) + 0.05; P.vx = P.vy = P.vz = 0; F.sim(n); return [G.lives, P.deaths, G.paused]; };
 })()
 """
-SHOTS = [('hud', '__flo.P.z < -9'), ('rust', '__u("tray", 5) > 0.75'), ('fall', '__u("rust", 2) > 0.6'), ('gap', '__cur() === __long && __flo.P.jumps === 2 && __flo.P.vy < 3'),
-         ('grab', '__flo.P.hang === __T[0] && __T[0].th > 0.3'), ('fly', '__flo.P.lock === __T[3] && !__flo.P.hang && __flo.P.lockT < 0.25'), ('rusty', '__flo.P.hang === __T[6]'),
-         ('chain', '__flo.P.hang === __T[15] && __T[15].th > 0.3'), ('win', '__flo.G.paused')]
+SHOTS = [('hud', '__flo.P.z < -9'), ('rust', '__u("tray", 5) > 0.75'), ('gap', '__cur() === __long && __flo.P.jumps === 2 && __flo.P.vy < 3'),
+         ('entry', '__flo.G.sec === 2 && __flo.P.z < __T[0].pz + 13'), ('cue', '__flo.P.reach'), ('grab', '__flo.P.hang === __T[0] && __T[0].th > 0.3'),
+         ('fly', '__flo.P.lock === __T[3] && !__flo.P.hang && __flo.P.lockT < 0.25'), ('rusty', '__flo.P.hang === __T[6]'), ('chain', '__flo.P.hang === __T[15] && __T[15].th > 0.3'), ('win', '__flo.G.paused')]
 W, H = 844, 390
+# the page is served from this machine, so that the saved checkpoint is kept between visits as it is on the real page
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k): super().__init__(*a, directory=ROOT + '/dist', **k)
+    def log_message(self, *a): pass
+srv = socketserver.TCPServer(('127.0.0.1', 0), Quiet)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+HOME = 'http://127.0.0.1:%d/' % srv.server_address[1]
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
     ctx = b.new_context(viewport={'width': W, 'height': H}, has_touch=True, is_mobile=True)
     pg = ctx.new_page()
     logs = []
-    pg.on('console', lambda m: logs.append(m.text) if m.type in ('error', 'warning') else None)
+    pg.on('console', lambda m: logs.append(m.text) if m.type in ('error', 'warning') and 'ReadPixels' not in m.text else None)
     pg.on('pageerror', lambda e: logs.append('PAGEERROR ' + str(e)))
-    pg.route('**/*', lambda r: r.abort() if r.request.url.startswith('http') else r.continue_())
-    pg.goto('file://' + ROOT + '/dist/index.html#test', wait_until='domcontentloaded')
-    pg.wait_for_function('window.__flo', timeout=15000)
+    pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith(HOME) else r.abort())
+    def load(again=True):
+        pg.reload(wait_until='domcontentloaded') if again else pg.goto(HOME + 'index.html#test', wait_until='domcontentloaded')
+        pg.wait_for_function('window.__flo', timeout=15000)
+    load(False)
+    pg.evaluate('try { localStorage.clear() } catch (e) {}'); load()
     shots = []
     def shot(name):
         pg.evaluate('__flo.shot()'); f = ROOT + f'/test/{name}.png'; pg.screenshot(path=f); shots.append(f)
+    first = pg.evaluate('document.getElementById("playCp").hidden')
     pg.screenshot(path=ROOT + '/test/start.png'); shots.append(ROOT + '/test/start.png')
     pg.evaluate('__flo.begin()'); pg.evaluate(BOT)
     frames = 0
@@ -60,12 +87,22 @@ with sync_playwright() as p:
         frames += pg.evaluate('__until(() => %s, 3000)' % cond); shot(name)
     run = pg.evaluate('__st()')
     info = pg.evaluate('({solids: __flo.solids.length, available: __flo.level.count, calls: __flo.info.calls, triangles: __flo.info.triangles})')
-    # how forgiving the trapezes are: the whole level again, letting go early, late, and only at the top of each swing (9)
+    # how forgiving the trapezes are: the canopy again from its checkpoint, in each way of pressing the buttons, letting go early, on time, and only at the top of each swing (9)
     sweep = {}
-    for rel in (0.3, 0.42, 0.7, 9):
-        pg.evaluate('__flo.restart(); window.__rel = %s' % rel); pg.evaluate('__until(() => __flo.G.paused, 12000)')
-        st = pg.evaluate('__st()'); sweep[str(rel)] = {k: st[k] for k in ('deaths', 'nuts', 'washers', 'time', 'z')}
-    pg.evaluate('window.__rel = 0.55')
+    # then a slow thumb (0.3 s off the button between bars) and a stick pushed only 60% of the way. Each must end on the finish card with 3 lives.
+    for mode, wait, stick in [(m, 9, 1) for m in ('hold', 'react', 'manual', 'tap')] + [('hold', 18, 1), ('manual', 18, 1), ('hold', 9, 0.6), ('tap', 9, 0.6)]:
+        for rel in (0.3, 0.55, 9):
+            pg.evaluate('window.__mode = "%s"; window.__rel = %s; window.__wait = %s; window.__stick = %s; __flo.restart(__flo.G.cp)' % (mode, rel, wait, stick)); pg.evaluate('__until(() => __flo.G.paused, 6000)')
+            st = pg.evaluate('__st()'); sweep.setdefault('%s wait %s stick %s' % (mode, wait, stick), []).append([rel, st['lives'], st['nuts'], st['panel'][:7]])
+    pg.evaluate('window.__mode = "hold"; window.__rel = 0.55; window.__wait = 9; window.__stick = 1')
+    # the Grab button lights up while a bar is in reach and Grab is not held
+    pg.evaluate('__flo.restart(__flo.G.cp); __flo.sim(1); for (let i = 0; i < 600 && !__flo.P.reach; i++) __flo.sim(1, () => ({ y: 1 })); __flo.shot()')
+    hot = pg.evaluate('[__flo.P.reach, document.getElementById("bGrab").classList.contains("hot"), __flo.level.lit === __T[0]]')
+    # checkpoint: out of lives in the canopy brings him back to it with what he had there
+    pg.evaluate('__flo.restart(__flo.G.cp)')
+    cp = {'saved': pg.evaluate('JSON.parse(localStorage.getItem("flo.checkpoint") || "null")'), 'lives': [pg.evaluate('__drop()') for _ in range(3)], 'over': pg.evaluate('__st()')['panel']}
+    pg.click('#pMain'); cp['after'] = pg.evaluate('[+__flo.P.z.toFixed(1), __flo.level.checkpoints[0].spawn.z, __flo.G.lives, __flo.G.nuts, __flo.G.washers]')
+    cp['saved'] = {k: (len(v) if k == 'got' else v) for k, v in (cp['saved'] or {}).items()}
     # trapezes: he can hang on a plain one as long as he likes and pump it with the stick; a rusty one snaps and drops him, which costs a life
     pg.evaluate('__flo.restart()')
     hang = [pg.evaluate('__hang(false, 0, 300)'), pg.evaluate('__hang(false, 0, 200, 1)')]
@@ -83,7 +120,14 @@ with sync_playwright() as p:
     over = pg.evaluate('__st()'); shot('over')
     pg.click('#pMain')
     again = pg.evaluate('__st()')
-    print(json.dumps({'frames': frames, 'run': run, 'info': info, 'sweep': sweep, 'hang': hang, 'thumb_jumpHeld_grab_jumped': thumb, 'lives_deaths_paused': lives, 'over': over, 'after_try_again': again, 'logs': logs[:12]}, indent=1))
+    # a fresh visit offers the saved checkpoint on the start screen, and starts there
+    load()
+    pg.screenshot(path=ROOT + '/test/start2.png')
+    cp['start_button'] = [first, pg.evaluate('document.getElementById("playCp").hidden'), pg.evaluate('document.getElementById("playCp").textContent')]
+    if not cp['start_button'][1]:
+        pg.click('#playCp'); pg.evaluate('__flo.sim(2)'); cp['started_at'] = pg.evaluate('[+__flo.P.z.toFixed(1), __flo.G.nuts, __flo.G.lives]')
+    print(json.dumps({'frames': frames, 'run': run, 'info': info, 'sweep_rel_lives_nuts': sweep, 'hot_reach_button_glow': hot, 'checkpoint': cp, 'hang': hang, 'thumb_jumpHeld_grab_jumped': thumb, 'lives_deaths_paused': lives,
+                      'over': over, 'after_try_again': again, 'logs': logs[:12]}, indent=1))
     b.close()
 sheet = Image.new('RGB', (W * 3, H * 4))
 for i, f in enumerate(shots[:12]):

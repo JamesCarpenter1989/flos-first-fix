@@ -19,7 +19,8 @@ const MAT = {
   haze: new THREE.MeshBasicMaterial({ color: 0x94794f, fog: false }), sun: new THREE.MeshBasicMaterial({ color: 0xf8d49a, fog: false }),
   tray: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
   pick: [mat(0xd9dde2, { emissive: 0x2a2e33 }), mat(0xc0d1e4, { emissive: 0x23303d })],
-  beam: mat(0x575a5e), rod: new THREE.MeshLambertMaterial({ color: 0xffffff }),
+  beam: mat(0x575a5e), rod: new THREE.MeshLambertMaterial({ color: 0xffffff }), cp: mat(0xed721a),
+  glow: new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.5, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
 };
 const BOX = new THREE.BoxGeometry(1, 1, 1), ICO = new THREE.IcosahedronGeometry(1, 1);
 const CYL = new THREE.CylinderGeometry(0.6, 1, 1, 7), CONE = new THREE.ConeGeometry(1, 1, 5);
@@ -149,15 +150,15 @@ const TRAY_RUN = [
 // trap: a trapeze this many metres on. land: a platform whose near edge is this many metres on; len and w are its size.
 // shift (+ right) and rise (+ up) move the course from this item on. rust: 1 = a rod snaps. L = rod length (3.4).
 // nuts on a trapeze = hex nuts in the air between it and the next item; washer: 1 = a washer up there too. tip = a message as he reaches a platform.
-// Spacing that the swing reaches with room to spare: 4 from a platform to the first trapeze, 6.5 between trapezes (6 if the next one is higher), 6 on to a platform.
+// Spacing that the swing reaches with room to spare: 3 from a platform to the first trapeze, 6.5 between trapezes (6 if the next one is higher), 6 on to a platform.
 const CANOPY = [
-  { trap: 4, nuts: 2 }, { land: 6, len: 7, nuts: 2 },
-  { trap: 4 }, { trap: 6.5, nuts: 2 }, { land: 6, len: 6 },
-  { trap: 4, shift: -1.5 }, { trap: 6, shift: 1.5, rise: 0.5, nuts: 2 }, { trap: 6, shift: 1.5, rise: 0.5, washer: 1 }, { land: 6, len: 6, nuts: 2, tip: 'Rusty rods snap. Swing once and let go.' },
-  { trap: 4, rust: 1, nuts: 2 }, { land: 6, len: 6 },
-  { trap: 4 }, { trap: 6.5, rust: 1, nuts: 2 }, { trap: 6.5, shift: -1.5 }, { trap: 6.5, rust: 1, washer: 1 }, { land: 6, len: 6, nuts: 2 },
-  { trap: 4, shift: -1.5, rise: -0.5, nuts: 2 }, { trap: 6.5, shift: -1.5, rise: -0.5 }, { trap: 6.5, shift: 1.5, rise: -0.5, nuts: 2 }, { land: 6, len: 6 },
-  { trap: 4, rust: 1 }, { trap: 6.5, rust: 1, nuts: 3 }, { trap: 6.5, shift: 1.5 }, { trap: 6.5, rust: 1, washer: 1 }, { trap: 6.5, nuts: 2 },
+  { trap: 3, nuts: 2 }, { land: 6, len: 7, nuts: 2 },
+  { trap: 3 }, { trap: 6.5, nuts: 2 }, { land: 6, len: 6 },
+  { trap: 3, shift: -1.5 }, { trap: 6, shift: 1.5, rise: 0.5, nuts: 2 }, { trap: 6, shift: 1.5, rise: 0.5, washer: 1 }, { land: 6, len: 6, nuts: 2, tip: 'Rusty rods snap. Swing once and let go.' },
+  { trap: 3, rust: 1, nuts: 2 }, { land: 6, len: 6 },
+  { trap: 3 }, { trap: 6.5, rust: 1, nuts: 2 }, { trap: 6.5, shift: -1.5 }, { trap: 6.5, rust: 1, washer: 1 }, { land: 6, len: 6, nuts: 2 },
+  { trap: 3, shift: -1.5, rise: -0.5, nuts: 2 }, { trap: 6.5, shift: -1.5, rise: -0.5 }, { trap: 6.5, shift: 1.5, rise: -0.5, nuts: 2 }, { land: 6, len: 6 },
+  { trap: 3, rust: 1 }, { trap: 6.5, rust: 1, nuts: 3 }, { trap: 6.5, shift: 1.5 }, { trap: 6.5, rust: 1, washer: 1 }, { trap: 6.5, nuts: 2 },
   { land: 6, len: 14, w: 7 },
 ];
 
@@ -239,12 +240,13 @@ export function buildLevel(scene) {
     for (let k = 0; k < s.len / 2.5; k++) { const side = r() < 0.5 ? -1 : 1; put(CONE, MAT.moss, s.x + side * (s.w / 2 - 0.12), s.y + 0.18, s.z - r() * s.len, 0.11, 0.4, 0.11); }
     for (const cz of s.len > 9 ? [zc - s.len / 4, zc + s.len / 4] : [zc]) box(MAT.col, s.x, (under + DEEP) / 2, cz, 1.1, under - DEEP, 1.1);
   }
-  function arch(x, y, z, text) {
-    for (const sx of [-2.7, 2.7]) box(MAT.steel, x + sx, y + 1.7, z, 0.22, 3.4, 0.22);
-    box(MAT.steel, x, y + 3.4, z, 5.9, 0.24, 0.3);
-    for (const sx of [-1.5, 1.5]) box(MAT.steel, x + sx, y + 3.24, z, 0.04, 0.2, 0.04);
+  // h = how tall. The banner hangs just under the top.
+  function arch(x, y, z, text, h = 3.4) {
+    for (const sx of [-2.7, 2.7]) box(MAT.steel, x + sx, y + h / 2, z, 0.22, h, 0.22);
+    box(MAT.steel, x, y + h, z, 5.9, 0.24, 0.3);
+    for (const sx of [-1.5, 1.5]) box(MAT.steel, x + sx, y + h - 0.16, z, 0.04, 0.2, 0.04);
     const b = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), new THREE.MeshBasicMaterial({ map: bannerTexture(text), side: THREE.DoubleSide }));
-    b.position.set(x, y + 2.7, z); g.add(b);
+    b.position.set(x, y + h - 0.7, z); g.add(b);
   }
   // a rusty post with a channel arm under the tray
   function support(t, z) {
@@ -279,10 +281,12 @@ export function buildLevel(scene) {
 
   // the tray run ends on a slab, where the canopy starts
   const blob = (x, y, z, s) => put(ICO, MAT.leaf[r() * MAT.leaf.length | 0], x, y, z, s * (0.85 + r() * 0.3), s * (0.6 + r() * 0.3), s * (0.85 + r() * 0.3), r() * 3, r() * 3, r() * 3);
-  slab({ x: c.x, y: c.y, z: c.z, len: 14, w: 7 }, 1, true);
-  const z2 = c.z - 4;
-  arch(c.x, c.y, z2, 'Trapeze canopy');
-  c.z -= 14;
+  // This slab is a checkpoint (two orange posts mark it). Its arch is tall, so the banner sits above the camera's line of sight to the first trapeze.
+  slab({ x: c.x, y: c.y, z: c.z, len: 16, w: 7 }, 1, true);
+  const z2 = c.z - 5, checkpoints = [{ z: c.z - 1, spawn: { x: c.x, y: c.y, z: c.z - 3 }, name: 'the trapeze canopy' }];
+  for (const sx of [-3.2, 3.2]) box(MAT.cp, c.x + sx, c.y + 0.5, c.z - 1, 0.25, 1, 0.25);
+  arch(c.x, c.y, z2, 'Trapeze canopy', 6);
+  c.z -= 16;
 
   // section 3
   // the ruined frame a trapeze hangs from: a beam on two posts, with vines and a clump of leaves
@@ -383,13 +387,16 @@ export function buildLevel(scene) {
     bars.setColorAt(i, tc.set(s.rust ? 0xc9875c : 0xffffff));
   });
   for (const im of [rods, bars]) { im.frustumCulled = false; scene.add(im); }
+  // the glow on the bar that is in reach (level.lit, set by the game each tick)
+  const glow = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.6, 0.6).translate(RX, -0.065, 0), MAT.glow);
+  glow.matrixAutoUpdate = false; glow.frustumCulled = false; glow.visible = false; scene.add(glow);
 
   return {
-    solids, pickups, traps, tips, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
+    solids, pickups, traps, tips, checkpoints, lit: null, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
     sections: [
       { name: 'Depot gate', z0: 2, z1 },
       { name: 'Tray run', z0: z1, z1: z2, hint: 'Steer against the tilt. Rusty tray drops away.' },
-      { name: 'Trapeze canopy', z0: z2, z1: finish.z, hint: 'Jump, then hold Grab to catch a trapeze. Let go to fly off.', wide: true },
+      { name: 'Trapeze canopy', z0: z2, z1: finish.z, hint: 'Hold {grab}: Flo leaps for the bar when it glows. Let go to fly off.', wide: true },
     ],
     // game time: rocking trays rock, rusty ones count down and fall, trapezes swing
     step(t, dt) {
@@ -431,7 +438,9 @@ export function buildLevel(scene) {
         piv.updateMatrixWorld(true);
         rods.setMatrixAt(i * 3, rodA.matrixWorld); rods.setMatrixAt(i * 3 + 1, rodB.matrixWorld); rods.setMatrixAt(i * 3 + 2, stub.matrixWorld);
         bars.setMatrixAt(i, barG.matrixWorld);
+        if (s === this.lit) { glow.matrix.copy(barG.matrixWorld); glow.matrixWorldNeedsUpdate = true; }
       });
+      glow.visible = !!this.lit; MAT.glow.opacity = 0.65 + 0.3 * Math.sin(t * 12);
       rods.instanceMatrix.needsUpdate = bars.instanceMatrix.needsUpdate = true;
       for (const p of pickups) {
         let k = 1, y = p.y + Math.sin(t * 2.4 + p.z) * 0.07;

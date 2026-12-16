@@ -50,9 +50,9 @@ const input = createInput();
 // ---- player ----
 const SPEED = 8.2, ACC = 46, AIR = 26, GRAV = 26, JUMP = 9.5, JUMP2 = 9, STEP = 0.35, HEIGHT = 1.6, RW = 0.35, RS = 0.25, SLIDE = 11, LIVES = 3;
 // trapezes: how close his hands must be to a bar to catch it (along the course, and up or down), the hop he gets for letting go, and how long before he can catch the same bar again
-const CATCH_Z = 1.1, CATCH_Y = 1.0, HOP = 3, REGRAB = 0.45;
-const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, ground: null, coyote: 0, buffer: 0, jumps: 0, yaw: 0, spin: -1, spinCd: 0, flip: -1, dead: 0, won: 0, deaths: 0, t: 0, safe: level.spawn, hang: null, lock: null, lockT: 0, flung: false, oy: 0, oz: 0, tilt: 0 };
-const G = { nuts: 0, washers: 0, lives: LIVES, time: 0, sec: 0, paused: false, over: false };   // the run so far
+const CATCH_Z = 1.1, CATCH_Y = 1.0, HOP = 3, REGRAB = 0.45, PULL = 3.5, AIM = 0.8, WANT = 0.7, MIN_HANG = 0.3, CP_KEY = 'flo.checkpoint';
+const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, ground: null, coyote: 0, buffer: 0, jumps: 0, yaw: 0, spin: -1, spinCd: 0, flip: -1, dead: 0, won: 0, deaths: 0, t: 0, safe: level.spawn, hang: null, lock: null, lockT: 0, flung: false, oy: 0, oz: 0, tilt: 0, target: null, reach: false, want: 0, hangT: 0, grabWas: false };
+const G = { nuts: 0, washers: 0, lives: LIVES, time: 0, sec: 0, paused: false, over: false, cp: null };   // the run so far; cp = the checkpoint reached
 const approach = (v, t, d) => v < t ? Math.min(v + d, t) : Math.max(v - d, t);
 const inside = (s, x, z, pad) => !s.gone && z >= s.minZ - pad && z <= s.maxZ + pad && Math.abs(x - s.cxAt(z)) <= s.hw + pad;
 
@@ -72,15 +72,50 @@ function place(p, yaw) {
   P.x = p.x; P.y = p.y; P.z = p.z; P.vx = P.vy = P.vz = 0;
   P.grounded = true; P.ground = null; P.jumps = 0; P.spin = P.flip = -1;
   if (P.hang) P.hang.held = false;
-  P.hang = P.lock = null; P.tilt = 0;
+  P.hang = P.lock = null; P.tilt = P.want = 0;
   if (yaw !== undefined) P.yaw = yaw;
   snapCam = true;
 }
-function restart() {
-  Object.assign(G, { nuts: 0, washers: 0, lives: LIVES, time: 0, sec: 0, over: false });
+// restart() starts the level again; restart(cp) starts from a checkpoint with what he had when he reached it
+function restart(cp) {
+  Object.assign(G, { nuts: 0, washers: 0, lives: LIVES, time: 0, sec: 0, over: false, cp: null });
   level.reset(true);
-  P.dead = P.won = 0; P.safe = level.spawn; place(level.spawn, 0);
+  const c = cp && level.checkpoints[cp.i];
+  if (c && cp.got.length === pickups.length) {
+    Object.assign(G, { nuts: cp.nuts, washers: cp.washers, time: cp.time, cp });
+    pickups.forEach((p, k) => { p.got = cp.got[k] === '1'; p.pop = p.got ? 1 : 0; });
+  }   // a checkpoint saved by an older build of the level still gives the place, and is saved afresh as he lands there
+  P.dead = P.won = 0; P.safe = c ? c.spawn : level.spawn; place(P.safe, c ? Math.PI : 0);
   fade(false); panel();
+}
+function saveCp(i) {
+  G.cp = { i, nuts: G.nuts, washers: G.washers, time: G.time, got: pickups.map(p => p.got ? 1 : 0).join('') };
+  try { localStorage.setItem(CP_KEY, JSON.stringify(G.cp)); } catch (e) { /* no storage here: the checkpoint still works until the page is closed */ }
+  toast('Checkpoint', 1500);
+}
+
+// the next trapeze he could go for: the first one not far ahead and roughly in line
+function target() {
+  for (const t of level.traps) {
+    if (t.snapped || (t === P.lock && P.lockT > 0)) continue;
+    const dz = P.z - t.bz;
+    if (dz > -1.2 && dz < 9 && Math.abs(P.x - t.px) <= t.hw + 3) return t;
+  }
+  return null;
+}
+// With a bar to go for he drifts sideways into line with the middle of it (in the air always, on the ground while Grab is held): this is the speed of that drift from x.
+const pullTo = (t, x) => Math.max(-PULL, Math.min(PULL, (t.px - x) * 5));
+// Would he catch trapeze t by holding Grab from now on? Plays the next part of his flight forward (starting with a jump, if he is on the ground).
+// k < 1 asks for a catch with room to spare.
+function willCatch(t, jump, k) {
+  let x = P.x, z = P.z, y = P.y, vz = P.vz, vy = jump ? JUMP : P.vy;
+  const fwd = -input.y * SPEED, h = 1 / 60;
+  for (let i = 0; i < 50; i++) {
+    x += pullTo(t, x) * h; vz = approach(vz, fwd, AIR * h); z += vz * h; vy = Math.max(-28, vy - GRAV * h); y += vy * h;
+    const dz = (z - t.bz) / (CATCH_Z * k), dy = (y + HANG - t.by) / (CATCH_Y * k);
+    if (dz * dz + dy * dy <= 1) return Math.abs(x - t.px) <= t.hw + 0.2;
+  }
+  return false;
 }
 
 // let go of the trapeze: he leaves with the speed of the swing, plus a hop if he chose to let go, and still has his air jump
@@ -89,32 +124,52 @@ function letGo(hop) {
   P.vx = 0; P.vz = -v * Math.cos(t.th); P.vy = v * Math.sin(t.th) + hop;
   t.held = false; t.push = 0; P.hang = null; P.lock = t; P.lockT = REGRAB;
   P.grounded = false; P.ground = null; P.coyote = 0; P.jumps = 1; P.flung = true;
+  // a helping hand, when he lets go on the way forward: with another bar ahead, the hop is nudged to within AIM of the one that brings his hands to that bar;
+  // with a platform ahead instead, the hop is raised if it would drop him short of it. T = how long the flight there takes with the stick where it is now.
+  if (!hop || t.om < -0.5) return;
+  const n = target(), s = n ? null : solids.find(s => !s.oneWay && s.maxZ < P.z - 1 && s.maxZ > P.z - 10 && Math.abs(P.x - s.cx) < s.hw + 1);
+  const d = n ? P.z - n.pz - 0.2 : s ? P.z - s.maxZ + 1.2 : 0, y = n ? n.py - n.L + 0.1 - HANG : s ? s.top + 0.3 : 0;
+  if (d > 1) {
+    const top = SPEED * Math.max(0.3, input.y), v0 = Math.min(top, Math.max(0, -P.vz)), t1 = (top - v0) / AIR, d1 = v0 * t1 + AIR * t1 * t1 / 2;
+    const T = d > d1 ? t1 + (d - d1) / top : (Math.sqrt(v0 * v0 + 2 * AIR * d) - v0) / AIR, need = (y - P.y) / T + GRAV * T / 2;
+    P.vy = Math.min(10, Math.max(n ? need - AIM : need, n ? Math.min(need + AIM, P.vy) : P.vy));
+  }
 }
 
 function tick(dt) {
   P.t += dt;
   level.step(P.t, dt);
   input.poll();
-  if (input.takeRestart()) return restart();
+  if (input.takeRestart()) return restart(G.cp);
   const free = !P.dead && !P.won && !G.over;
   if (free) G.time += dt;
   const ix = free ? input.x : 0, iy = free ? input.y : 0;
 
   let sp = 0;
   P.lockT = Math.max(0, P.lockT - dt);
+  // a tap on Grab counts for a moment afterwards, so a quick tap catches a bar as well as a hold does
+  if (free && input.grab && !P.grabWas && !P.hang) P.want = WANT; else P.want = Math.max(0, P.want - dt);
+  P.grabWas = input.grab;
+  const grab = input.grab || P.want > 0;
   if (P.hang) {
     // hanging from a trapeze: Flo goes where the bar goes, and the stick pumps the swing
     const t = P.hang, k = Math.exp(-16 * dt), jump = input.takeJump();
-    t.push = iy; P.oy *= k; P.oz *= k;
+    t.push = iy; P.oy *= k; P.oz *= k; P.target = null; P.reach = false;
     P.x += (Math.max(t.px - t.hw + 0.4, Math.min(t.px + t.hw - 0.4, P.x)) - P.x) * (1 - k);
     P.y = t.by - HANG * Math.cos(t.th) + P.oy; P.z = t.bz - HANG * Math.sin(t.th) + P.oz;
     let d = Math.PI - P.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); P.yaw += d * (1 - k);
+    P.hangT += dt; P.want = 0;
     if (t.snapped) letGo(0);
-    else if (!free || !input.grab || jump) { letGo(HOP); if (jump && free) P.buffer = 0.13; }
+    else if (!free || jump || (!input.grab && P.hangT >= MIN_HANG)) { letGo(HOP); if (jump && free) P.buffer = 0.13; }   // he always hangs on for a moment, so a tap still gets a swing
   } else {
+    // trapeze help: tg = the bar he could go for; reach = holding Grab now would catch it; pull = the drift into line with it
+    const tg = P.target = free ? target() : null;
+    P.reach = !!tg && willCatch(tg, P.grounded, 0.9);
+    const pull = tg && (grab || !P.grounded) ? pullTo(tg, P.x) : 0;
+
     // run; a banked tray slides Flo towards its low side
     const slide = P.grounded && P.ground ? -P.ground.bankAt(P.z) * SLIDE : 0, acc = (P.grounded ? ACC : AIR) * dt;
-    P.vx = approach(P.vx, ix * SPEED + slide, acc); P.vz = approach(P.vz, -iy * SPEED, acc);
+    P.vx = approach(P.vx, ix * SPEED + slide + pull, acc); P.vz = approach(P.vz, -iy * SPEED, acc);
     const nx = P.x + P.vx * dt;
     if (blocked(nx, P.z, P.y)) P.vx = 0; else P.x = nx;
     const nz = P.z + P.vz * dt;
@@ -126,8 +181,11 @@ function tick(dt) {
     // jump, with a little forgiveness at edges and a double jump
     P.buffer = input.takeJump() && free ? 0.13 : Math.max(0, P.buffer - dt);
     if (P.grounded) { P.coyote = 0.1; P.jumps = 0; } else P.coyote = Math.max(0, P.coyote - dt);
+    // holding Grab on the ground, he leaps for the bar by himself as soon as it is well within reach, or at the last moment at the edge
+    if (P.grounded && tg && grab && (willCatch(tg, true, 0.7) || (P.ground && P.z - P.ground.minZ < 0.4 && P.vz < -1))) P.buffer = 0.13;
     if (P.buffer > 0) {
-      if (P.coyote > 0) { P.vy = JUMP; P.grounded = false; P.coyote = 0; P.buffer = 0; P.jumps = 1; P.flung = false; }
+      // flung = no short hop: a jump towards a trapeze is always a full one, however briefly Jump was touched
+      if (P.coyote > 0) { P.vy = JUMP; P.grounded = false; P.coyote = 0; P.buffer = 0; P.jumps = 1; P.flung = !!tg; }
       else if (P.jumps < 2) { P.vy = JUMP2; P.jumps = 2; P.buffer = 0; P.flip = 0; }
     }
     if (P.vy > 0 && P.jumps === 1 && !P.flung && !input.jumpHeld) P.vy -= GRAV * 0.9 * dt;   // short tap = short hop
@@ -149,8 +207,8 @@ function tick(dt) {
     }
 
 
-    // catch a trapeze: in the air, Grab held, hands close to the bar
-    if (!P.grounded && free && input.grab) for (const t of level.traps) {
+    // catch a trapeze: in the air, Grab held or just tapped, hands close to the bar
+    if (!P.grounded && free && grab) for (const t of level.traps) {
       if (t.snapped || (t === P.lock && P.lockT > 0) || Math.abs(P.x - t.px) > t.hw + 0.3) continue;
       const dz = (P.z - t.bz) / CATCH_Z, dy = (P.y + HANG - t.by) / CATCH_Y;
       if (dz * dz + dy * dy > 1) continue;
@@ -158,7 +216,7 @@ function tick(dt) {
       t.om = Math.max(-2.2, Math.min(2.2, (-P.vz * Math.cos(t.th) + P.vy * Math.sin(t.th)) / (t.L + 1)));
       t.held = true; if (t.rust && t.touch < 0) t.touch = 0;
       P.oy = P.y - (t.by - HANG * Math.cos(t.th)); P.oz = P.z - (t.bz - HANG * Math.sin(t.th));
-      P.hang = t; P.vx = P.vy = P.vz = 0; P.flip = P.spin = -1;
+      P.hang = t; P.hangT = 0; P.vx = P.vy = P.vz = 0; P.flip = P.spin = -1;
       break;
     }
   }
@@ -173,9 +231,11 @@ function tick(dt) {
   if (free) for (const p of pickups) if (!p.got && Math.abs(p.x - P.x) < 0.8 && Math.abs(p.z - P.z) < 0.8 && Math.abs(p.y - P.y - 0.85) < 1.2) { p.got = true; if (p.kind) G.washers++; else G.nuts++; }
   let sec = 0;
   while (sec < level.sections.length - 1 && P.z < level.sections[sec].z1) sec++;
-  if (sec > G.sec && level.sections[sec].hint) toast(level.sections[sec].hint, 3600);
+  if (sec > G.sec && level.sections[sec].hint) toast(level.sections[sec].hint, 4500);
   G.sec = sec;
   for (const m of level.tips) if (!m.on && P.z < m.z) { m.on = true; toast(m.text, 3600); }
+  if (free && P.grounded) level.checkpoints.forEach((c, i) => { if (P.z < c.z && (!G.cp || G.cp.i < i)) saveCp(i); });
+  level.lit = P.reach ? P.target : null;
 
   // falling off costs a life; finishing
   if (P.y < P.safe.y - 12 && !P.dead && !G.over) { P.dead = 0.45; P.deaths++; G.lives--; fade(true); }
@@ -236,9 +296,11 @@ function drawHud() {
   show('Nuts', G.nuts); show('Wash', G.washers); show('Lives', '× ' + Math.max(0, G.lives)); show('Time', clock());
   show('Sec', s.name); show('Num', (G.sec + 1) + ' of ' + level.total);
   if (shown.Bar !== pc) { shown.Bar = pc; hud.Bar.style.width = pc + '%'; }
+  const hot = P.reach && !input.grab;   // the Grab button lights up while pressing it would catch a bar
+  if (shown.hot !== hot) { shown.hot = hot; $('bGrab').classList.toggle('hot', hot); }
 }
 let toastTimer = 0;
-function toast(msg, ms) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 1800); }
+function toast(msg, ms) { const t = $('toast'); t.textContent = msg.replace('{grab}', document.body.classList.contains('touch') ? 'Grab' : 'G'); t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 1800); }
 function fade(on) { $('fade').classList.toggle('on', on); }
 
 // panel('pause' | 'over' | 'win') stops the game and shows the card; panel() closes it and carries on
@@ -250,7 +312,7 @@ function panel(kind) {
   const stats = 'Hex nuts ' + G.nuts + ' of ' + level.count[0] + ' · Washers ' + G.washers + ' of ' + level.count[1] + ' · Time ' + clock();
   const [title, text, main, alt] = {
     pause: ['Paused', level.sections[G.sec].name + ' · ' + stats, 'Resume', 'Restart level'],
-    over: ['Out of lives', 'Flo goes back to the depot gate with ' + LIVES + ' lives.', 'Try again', ''],
+    over: ['Out of lives', 'Flo goes back to ' + (G.cp ? 'the checkpoint at ' + level.checkpoints[G.cp.i].name : 'the depot gate') + ' with ' + LIVES + ' lives.', 'Try again', G.cp ? 'Restart level' : ''],
     win: ['Trapeze canopy complete', stats + ' · Lives left ' + G.lives, 'Play again', ''],
   }[kind];
   $('pTitle').textContent = title; $('pText').textContent = text; $('pMain').textContent = main;
@@ -258,8 +320,8 @@ function panel(kind) {
   drawHud();
   if (!document.body.classList.contains('touch')) $('pMain').focus();
 }
-$('pMain').addEventListener('click', () => panelKind === 'pause' ? panel() : restart());
-$('pAlt').addEventListener('click', restart);
+$('pMain').addEventListener('click', () => panelKind === 'pause' ? panel() : restart(panelKind === 'over' ? G.cp : null));
+$('pAlt').addEventListener('click', () => restart());
 $('bPause').addEventListener('click', e => { e.currentTarget.blur(); if (running && !G.paused) panel('pause'); });
 addEventListener('keydown', e => {
   if (!running || e.repeat || (e.code !== 'KeyP' && e.code !== 'Escape')) return;
@@ -280,15 +342,19 @@ function frame(now) {
   for (let i = 0; i < n && !G.paused; i++) tick(dt / n);
   draw(dt);
 }
-function begin() {
+function begin(cp) {
   if (running) return;
   running = true; input.enabled = true;
   $('start').style.display = 'none'; document.body.classList.add('play');
-  place(level.spawn, 0);
+  if (cp) restart(cp); else place(level.spawn, 0);
   setTimeout(() => $('keys').classList.add('off'), 12000);
   if (!TEST) { last = performance.now(); requestAnimationFrame(frame); }
 }
-$('play').addEventListener('click', () => {
+// a checkpoint reached on an earlier visit can be started from
+let savedCp = null;
+try { const c = JSON.parse(localStorage.getItem(CP_KEY)); if (c && level.checkpoints[c.i] && typeof c.got === 'string') savedCp = c; } catch (e) { /* no storage here */ }
+if (savedCp) { $('playCp').textContent = 'Start at ' + level.checkpoints[savedCp.i].name; $('playCp').hidden = false; }
+const play = cp => {
   if (document.body.classList.contains('touch')) {
     try {
       const el = document.documentElement, p = el.requestFullscreen && el.requestFullscreen({ navigationUI: 'hide' });
@@ -296,8 +362,10 @@ $('play').addEventListener('click', () => {
     } catch (e) { /* not allowed here */ }
   }
   window.focus();
-  begin();
-});
+  begin(cp);
+};
+$('play').addEventListener('click', () => play());
+$('playCp').addEventListener('click', () => play(savedCp));
 
 if (TEST) {
   window.__flo = {
