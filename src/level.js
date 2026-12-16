@@ -19,6 +19,8 @@ const MAT = {
   haze: new THREE.MeshBasicMaterial({ color: 0x94794f, fog: false }), sun: new THREE.MeshBasicMaterial({ color: 0xf8d49a, fog: false }),
   tray: new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }),
   pick: [mat(0xd9dde2, { emissive: 0x2a2e33 }), mat(0xc0d1e4, { emissive: 0x23303d })],
+  cable: mat(0x1c1d20), copper: mat(0xd98a3d), bit: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  zap: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
   beam: mat(0x575a5e), rod: new THREE.MeshLambertMaterial({ color: 0xffffff }), cp: mat(0xed721a),
   glow: new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.5, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
 };
@@ -68,16 +70,17 @@ class Slab {
 }
 // A length of cable tray. It can climb (y0 to y1), drift sideways (x0 to x1) and twist (bank b0 to b1) along its length.
 // Trays are thin: Flo can jump up through one and land on it. rock = it see-saws; rust = it drops away soon after he steps on it.
+// sag = how far it dips in the middle (the basket bridges).
 class Tray {
   constructor(o) {
-    Object.assign(this, { thick: 0.12, oneWay: true, rb: 0, touch: -1, gone: false, drop: 0, fallV: 0 }, o);
+    Object.assign(this, { thick: 0.12, oneWay: true, rb: 0, sag: 0, touch: -1, gone: false, drop: 0, fallV: 0 }, o);
     this.minZ = this.maxZ - this.len; this.spawnZ = this.maxZ - 1.2;
     this.safe = !this.rust && !this.rock && Math.abs(this.b0) < 0.05;
   }
   u(z) { return Math.max(0, Math.min(1, (this.maxZ - z) / this.len)); }
   cxAt(z) { return this.x0 + (this.x1 - this.x0) * smooth(this.u(z)); }
   bankAt(z) { return this.b0 + (this.b1 - this.b0) * smooth(this.u(z)) + this.rb; }
-  topAt(x, z) { return this.y0 + (this.y1 - this.y0) * this.u(z) + (x - this.cxAt(z)) * this.bankAt(z); }
+  topAt(x, z) { const u = this.u(z); return this.y0 + (this.y1 - this.y0) * u - this.sag * 4 * u * (1 - u) + (x - this.cxAt(z)) * this.bankAt(z); }
 }
 
 // A channel trapeze: a length of slotted channel hanging on two threaded rods from a beam overhead.
@@ -162,6 +165,29 @@ const CANOPY = [
   { land: 6, len: 14, w: 7 },
 ];
 
+// Section 4, the basket bridges: wire basket tray strung between ruined towers. Each item starts where the one before ended, after `gap` metres of nothing.
+// tower: a tower top this long (w = width). crates: [how far along 0..1, metres right of centre, hex nuts inside] for each crate. tip = a message as he reaches it.
+// Anything else is a length of basket, with the same fields as a tray piece (len, rise, shift, bank, rock, nuts, arc, washer) and w = 1.5 unless given. sag = how far it dips in the middle.
+// low: [how far along 0..1, ...] = a sparking cable lying across the basket, always live: jump it.
+// zap: the same for cables hanging from a gantry, live on and off: wait for them. Keep both off banked, rocking and rusty pieces, and at least 4 m from the start of a piece (he comes back there).
+const BRIDGES = [
+  { len: 20, sag: 0.5, nuts: [4, 0] },
+  { tower: 8 },
+  { len: 22, sag: 0.6, shift: 2, rise: 1, low: [0.45], washer: [0.45, 0, 1.7], nuts: [2, 0] },
+  { tower: 7, w: 5, tip: 'Hanging cables spark on and off. Wait, then run.' },
+  { len: 16, sag: 0.4, zap: [0.5], nuts: [2, 0] },
+  { tower: 8, crates: [[0.5, -0.65, 2], [0.5, 0.65, 2]] },
+  { len: 9 },
+  { gap: 3.5, len: 9, rise: -1, arc: 3, washer: 1 },
+  { tower: 7, w: 5 },
+  { len: 26, w: 1.2, sag: 0.8, shift: -2.5, low: [0.3, 0.72], nuts: [2, 0] },
+  { tower: 8, crates: [[0.55, 0, 2]] },
+  { len: 18, w: 1.8, rock: 0.15, nuts: [2, 0] },
+  { tower: 7, w: 5 },
+  { len: 30, sag: 0.8, low: [0.25, 0.8], zap: [0.53], washer: [0.8, 0, 1.7], nuts: [2, 0] },
+  { tower: 16, w: 7 },
+];
+
 // One geometry from a list of plain boxes: [x, y, z, size x, size y, size z, colour].
 function boxesGeo(list) {
   const src = BOX.toNonIndexed().attributes.position.array, pos = [], col = [], c = new THREE.Color();
@@ -179,20 +205,33 @@ function boxesGeo(list) {
 // Corner order for one bar of tray: near face a-lo, b-lo, b-hi, a-hi, then the same on the far face.
 const HEX = [0, 1, 2, 0, 2, 3, 5, 4, 7, 5, 7, 6, 3, 2, 6, 3, 6, 7, 0, 5, 1, 0, 4, 5, 0, 3, 7, 0, 7, 4, 1, 5, 6, 1, 6, 2];
 const TRAY_COL = { plain: [0x4a4e52, 0x8a9197, 0xb9c0c5], rock: [0x4a4e52, 0x8a9197, 0xc9a227] }, RUST = [0xa5562b, 0x6e3b22];
+// Tray and basket are built from bars that follow the piece's curve: bar(a, b, lo, hi, u0, u1, colour) runs from u0 to u1 along it, from a to b across it and from lo to hi above its top.
+function bars(t) {
+  const pos = [], col = [], c = new THREE.Color();
+  const pt = (u, off, h) => { const z = t.maxZ - u * t.len, x = t.cxAt(z) + off; return [x, t.topAt(x, z) + h, z]; };
+  return {
+    bar(a, b, lo, hi, u0, u1, hex) {
+      c.set(hex);
+      const p = [pt(u0, a, lo), pt(u0, b, lo), pt(u0, b, hi), pt(u0, a, hi), pt(u1, a, lo), pt(u1, b, lo), pt(u1, b, hi), pt(u1, a, hi)];
+      for (const i of HEX) { pos.push(p[i][0], p[i][1], p[i][2]); col.push(c.r, c.g, c.b); }
+    },
+    geo() {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      geo.computeVertexNormals();
+      return geo;
+    },
+  };
+}
 function trayGeo(t, r) {
-  const pos = [], col = [], c = new THREE.Color(), hw = t.hw, [deck, rung, rail] = TRAY_COL[t.rock ? 'rock' : 'plain'];
+  const { bar, geo } = bars(t), hw = t.hw, [deck, rung, rail] = TRAY_COL[t.rock ? 'rock' : 'plain'];
   // rusty tray is the same steel with blotches of rust, so it is built from small cells that can each take a colour
   const p1 = r() * 9, p2 = r() * 9, p3 = r() * 9, cells = t.rust ? Math.round(hw * 2 / 0.4) : 1, cw = hw * 2 / cells;
   const tint = (hex, u, off) => {
     if (!t.rust) return hex;
     const z = t.maxZ - u * t.len, x = t.x0 + off, v = Math.sin(x * 1.9 + p1) * Math.sin(z * 1.4 + p2) + 0.6 * Math.sin(x * 0.9 - z * 2.1 + p3);
     return v > 0.5 ? RUST[1] : v > 0.05 ? RUST[0] : hex;
-  };
-  const pt = (u, off, h) => { const z = t.maxZ - u * t.len, x = t.cxAt(z) + off; return [x, t.topAt(x, z) + h, z]; };
-  const bar = (a, b, lo, hi, u0, u1, hex) => {
-    c.set(hex);
-    const p = [pt(u0, a, lo), pt(u0, b, lo), pt(u0, b, hi), pt(u0, a, hi), pt(u1, a, lo), pt(u1, b, lo), pt(u1, b, hi), pt(u1, a, hi)];
-    for (const i of HEX) { pos.push(p[i][0], p[i][1], p[i][2]); col.push(c.r, c.g, c.b); }
   };
   const n = Math.max(2, Math.round(t.len / (t.rust ? 0.4 : 2)));
   for (let i = 0; i < n; i++) {
@@ -204,11 +243,23 @@ function trayGeo(t, r) {
   for (let i = 1; i < m; i++) if (!t.rust || r() > 0.25) for (let j = 0; j < cells; j++) {
     bar(Math.max(-hw + 0.06, -hw + j * cw), Math.min(hw - 0.06, -hw + (j + 1) * cw), 0, 0.03, i / m - d, i / m + d, tint(rung, i / m, -hw + (j + 0.5) * cw));
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.computeVertexNormals();
-  return geo;
+  return geo();
+}
+// Wire basket tray: wires along its length and a U of wire across it every half metre. A swaying one has yellow top wires.
+function basketGeo(t) {
+  const { bar, geo } = bars(t), hw = t.hw, W = 0.03, wire = 0xaab2b8, top = t.rock ? 0xc9a227 : 0xd6dce0;
+  const n = Math.max(2, Math.round(t.len)), across = Math.round(hw * 2 / 0.3);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j <= across; j++) { const x = -hw + j * 2 * hw / across; bar(x - W, x + W, -0.06, 0, i / n, (i + 1) / n, wire); }
+    for (const x of [-hw, hw]) bar(x - W, x + W, 0.26, 0.32, i / n, (i + 1) / n, top);
+  }
+  const m = Math.round(t.len / 0.5), d = 0.03 / t.len;
+  for (let i = 0; i <= m; i++) {
+    const u = Math.min(1 - d, Math.max(d, i / m));
+    bar(-hw, hw, -0.06, 0, u - d, u + d, wire);
+    for (const x of [-hw, hw]) bar(x - W, x + W, 0, 0.3, u - d, u + d, wire);
+  }
+  return geo();
 }
 
 // A flat hex nut or washer shape, standing on edge so it spins like a coin.
@@ -222,7 +273,8 @@ function ringGeo(sides, R, hole, depth) {
 }
 
 export function buildLevel(scene) {
-  const r = rng(7), solids = [], pickups = [], trays = [], g = new THREE.Group(), DEEP = -20, FALL_AFTER = 0.5;
+  const r = rng(7), solids = [], pickups = [], trays = [], sparks = [], crates = [], g = new THREE.Group(), DEEP = -20, FALL_AFTER = 0.5;
+  const CRATE = 1.1, ZAP_PER = 2.8, ZAP_ON = 1.2, ZAP_WARN = 0.6;   // crate size; hanging cables are live for ZAP_ON seconds in every ZAP_PER, after ZAP_WARN seconds of flicker
   scene.add(g);
   const pick = (x, y, z, kind = 0) => pickups.push({ x, y, z, kind, got: false, pop: 0, hid: false });
 
@@ -261,10 +313,10 @@ export function buildLevel(scene) {
   arch(D.x, D.y, D.z - 7, 'Tray run');
   const z1 = c.z;
 
-  // section 2
-  for (const s of TRAY_RUN) {
+  // one length of tray, or of basket, starting where the last piece ended. propEnd = hold up its far end as well (the next piece starts after a gap).
+  function piece(s, basket, propEnd) {
     const gap = s.gap || 0, z0 = c.z - gap;
-    const t = new Tray({ maxZ: z0, len: s.len, hw: (s.w || 2.4) / 2, x0: c.x, x1: c.x + (s.shift || 0), y0: c.y, y1: c.y + (s.rise || 0), b0: c.b, b1: s.bank || 0, rust: !!s.rust, rock: s.rock || 0, dir: trays.length % 2 ? 1 : -1 });
+    const t = new Tray({ maxZ: z0, len: s.len, hw: (s.w || (basket ? 1.5 : 2.4)) / 2, x0: c.x, x1: c.x + (s.shift || 0), y0: c.y, y1: c.y + (s.rise || 0), b0: c.b, b1: s.bank || 0, sag: s.sag || 0, basket: !!basket, rust: !!s.rust, rock: s.rock || 0, dir: trays.length % 2 ? 1 : -1 });
     const on = (u, side, h) => { const z = z0 - u * s.len, x = t.cxAt(z) + side * t.hw; return [x, t.topAt(x, z) + h, z]; };
     if (s.nuts) for (let k = 0; k < s.nuts[0]; k++) pick(...on((k + 1) / (s.nuts[0] + 1), s.nuts[1], 0.8));
     const top = k => 0.9 + (s.arcH || 1.1) * 4 * k * (1 - k);
@@ -272,12 +324,41 @@ export function buildLevel(scene) {
     if (s.washer === 1) pick(c.x, c.y + top(0.5) + 0.9, c.z - gap / 2, 1);
     else if (s.washer) pick(...on(...s.washer), 1);
     if (t.rock) support(t, z0 - s.len / 2);
+    else if (basket) { if (gap) support(t, z0 - 0.4); if (propEnd) support(t, z0 - s.len + 0.4); }
     else if (!t.rust) { if (gap || !trays.length) support(t, z0 - 0.5); support(t, z0 - s.len + 0.5); }
-    t.mesh = new THREE.Mesh(trayGeo(t, rng(500 + trays.length)), MAT.tray); g.add(t.mesh);
+    t.mesh = new THREE.Mesh(basket ? basketGeo(t) : trayGeo(t, rng(500 + trays.length)), MAT.tray); g.add(t.mesh);
+    for (const u of s.low || []) spark(t, u, 0);
+    for (const u of s.zap || []) spark(t, u, 1);
     solids.push(t); trays.push(t);
     c.x = t.x1; c.y = t.y1; c.z = t.minZ; c.b = t.b1;
   }
-  const moving = trays.filter(t => t.rock || t.rust);
+  // Sparking cables. kind 0 = a cable lying across the basket, always live: jump it. kind 1 = three cables hanging from a gantry, live on and off: wait for them.
+  // lo to hi = the heights the live part covers; hw = half its width; dz = how far in front of it and behind it bites; off = where it is in its cycle, so no two flash together.
+  function spark(t, u, kind) {
+    const z = t.maxZ - u * t.len, x = t.cxAt(z), y = t.topAt(x, z);
+    sparks.push({ x, y, z, w: t.hw * 2, hw: t.hw + 0.25, kind, dz: kind ? 0.4 : 0.35, lo: kind ? y + 0.2 : y - 0.6, hi: kind ? y + 4.6 : y + 0.42, off: sparks.length * 1.3, live: !kind, warn: false });
+    if (kind) {
+      box(MAT.beam, x, y + 4.77, z, 9.8, 0.34, 0.4);
+      for (const sx of [-4.7, 4.7]) box(MAT.beam, x + sx, (y + 4.6 + DEEP) / 2, z, 0.42, y + 4.6 - DEEP, 0.42);
+      for (const k of [-1, 0, 1]) {
+        const l = k ? 4.05 : 4.2, cx = x + k * t.hw * 0.8;
+        box(MAT.cable, cx, y + 4.6 - l / 2, z, 0.09, l, 0.09); box(MAT.copper, cx, y + 4.6 - l - 0.06, z, 0.05, 0.14, 0.05);
+      }
+    } else {
+      // its two ends curl up beside the basket with bare copper tips, so it can be seen past Flo from behind him
+      box(MAT.cable, x, y + 0.36, z, t.hw * 2 + 0.5, 0.09, 0.09);
+      for (const sx of [-1, 1]) { box(MAT.cable, x + sx * (t.hw + 0.25), y + 0.7, z, 0.09, 0.7, 0.09); box(MAT.copper, x + sx * (t.hw + 0.25), y + 1.1, z, 0.06, 0.16, 0.06); }
+    }
+  }
+  // A crate of loose fixings: solid until Flo's spin smashes it, then the n hex nuts inside are his.
+  function crate(x, y, z, n) {
+    const s = Object.assign(new Slab(x, y + CRATE, z + CRATE / 2, CRATE, CRATE, CRATE), { crate: true, safe: false, gone: false, base: y, cz: z, picks: [] });
+    for (let k = 0; k < n; k++) { pick(x + (k - (n - 1) / 2) * 0.5, y + 1, z); s.picks.push(Object.assign(pickups[pickups.length - 1], { box: s })); }
+    solids.push(s); crates.push(s);
+  }
+
+  // section 2
+  for (const s of TRAY_RUN) piece(s);
 
   // the tray run ends on a slab, where the canopy starts
   const blob = (x, y, z, s) => put(ICO, MAT.leaf[r() * MAT.leaf.length | 0], x, y, z, s * (0.85 + r() * 0.3), s * (0.6 + r() * 0.3), s * (0.85 + r() * 0.3), r() * 3, r() * 3, r() * 3);
@@ -322,7 +403,34 @@ export function buildLevel(scene) {
     if (a.s.washer) pick(...at(0.45, 0.5), 1);
   });
 
-  // the end of this build: the last platform, with the finish arch
+  // section 4: it starts on the canopy's last platform, which is a checkpoint (two orange posts) with the arch and the first crate
+  // a ruined tower: a slab on a block that goes down into the jungle, with empty windows, vines and bent rebar
+  function tower(s, i) {
+    const zc = s.z - s.len / 2, h = s.y - 0.8 - DEEP;
+    slab(s, i, true);
+    box(MAT.ruin[i % 2], s.x, s.y - 0.8 - h / 2, zc, s.w - 0.5, h, s.len - 0.5);
+    for (let k = 0; k < 6; k++) box(MAT.floor, s.x + (k % 2 ? 1 : -1) * s.w * 0.22, s.y - 3.2 - (k >> 1) * 3.6, s.z - 0.25, 0.9, 1.5, 0.12);
+    for (let k = 0; k < 3; k++) { const vl = 3 + r() * 6; box(MAT.vine, s.x + (r() - 0.5) * (s.w - 1), s.y - 0.8 - vl / 2, s.z - 0.22, 0.16, vl, 0.06); }
+    for (const sx of [-1, 1]) box(MAT.rust, s.x + sx * (s.w / 2 - 0.2), s.y + 0.5, s.z - s.len + 0.3, 0.06, 1.1, 0.06, (r() - 0.5) * 0.6, 0, (r() - 0.5) * 0.6);
+    blob(s.x + (r() < 0.5 ? -1 : 1) * (s.w / 2 + 0.3), s.y - 1.2, zc, 1 + r() * 0.6);
+  }
+  const z3 = c.z + 9;   // the arch is tall and well before the crate, so its banner is not in the way of either
+  checkpoints.push({ z: c.z + 13, spawn: { x: c.x, y: c.y, z: c.z + 11 }, name: 'the basket bridges' });
+  for (const sx of [-3.2, 3.2]) box(MAT.cp, c.x + sx, c.y + 0.5, c.z + 13, 0.25, 1, 0.25);
+  arch(c.x, c.y, z3, 'Basket bridges', 6);
+  crate(c.x, c.y, c.z + 2.5, 2);
+  c.b = 0;
+  BRIDGES.forEach((s, i) => {
+    if (!s.tower) return piece(s, true, BRIDGES[i + 1] && BRIDGES[i + 1].gap);
+    const z = c.z - (s.gap || 0);
+    tower({ x: c.x, y: c.y, z, len: s.tower, w: s.w || 6 }, i);
+    for (const [u, dx, n] of s.crates || []) crate(c.x + dx, c.y, z - u * s.tower, n);
+    if (s.tip) tips.push({ z, text: s.tip, on: false });
+    c.z = z - s.tower;
+  });
+  const moving = trays.filter(t => t.rock || t.rust);
+
+  // the end of this build: the last tower, with the finish arch
   const finish = { z: c.z + 6, y: c.y }, span = 65 - c.z;   // scenery runs from z = 25 to 40 m past the last slab
   arch(c.x, c.y, finish.z, 'Finish');
 
@@ -391,15 +499,48 @@ export function buildLevel(scene) {
   const glow = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.6, 0.6).translate(RX, -0.065, 0), MAT.glow);
   glow.matrixAutoUpdate = false; glow.frustumCulled = false; glow.visible = false; scene.add(glow);
 
+  // sparking cables: three glow boxes each (a bar of light and its two glowing tips, or a sheet of light and two arcs that jump about). Crates: one instanced mesh. Bits: a pool of small boxes for sparks and flying planks.
+  const zd = new THREE.Object3D(), NB = 150, bits = Array.from({ length: NB }, () => ({ life: 0 }));
+  const zaps = new THREE.InstancedMesh(BOX, MAT.zap, sparks.length * 3), bitMesh = new THREE.InstancedMesh(BOX, MAT.bit, NB);
+  const post = [-0.5, 0.5].flatMap(x => [-0.5, 0.5].map(z => [x, 0.55, z, 0.14, 1.1, 0.14, 0x6e4a26]));
+  const crateGeo = boxesGeo([[0, 0.55, 0, 1, 1, 1, 0x9a6b3a], [0, 0.07, 0, 1.1, 0.14, 1.1, 0x6e4a26], [0, 1.03, 0, 1.1, 0.14, 1.1, 0x6e4a26], ...post, [0, 0.55, 0.51, 0.56, 0.3, 0.02, 0x024892], [0, 0.63, 0.525, 0.2, 0.03, 0.02, 0xED721A]]);
+  const crateMesh = new THREE.InstancedMesh(crateGeo, MAT.tray, crates.length);
+  for (const im of [zaps, bitMesh, crateMesh]) { im.frustumCulled = false; scene.add(im); }
+  for (let i = 0; i < NB; i++) bitMesh.setColorAt(i, tc.set(0xffffff));
+  let nb = 0;
+  function emit(x, y, z, vx, vy, vz, life, sx, sy, hex) {
+    nb = (nb + 1) % NB;
+    Object.assign(bits[nb], { x, y, z, vx, vy, vz, life, sx, sy });
+    bitMesh.setColorAt(nb, tc.set(hex)); bitMesh.instanceColor.needsUpdate = true;
+  }
+  const rnd = k => (Math.random() - 0.5) * k;
+
   return {
-    solids, pickups, traps, tips, checkpoints, lit: null, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
+    solids, pickups, traps, tips, checkpoints, sparks, crates, lit: null, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
     sections: [
       { name: 'Depot gate', z0: 2, z1 },
       { name: 'Tray run', z0: z1, z1: z2, hint: 'Steer against the tilt. Rusty tray drops away.' },
-      { name: 'Trapeze canopy', z0: z2, z1: finish.z, hint: 'Hold {grab}: Flo leaps for the bar when it glows. Let go to fly off.', wide: true },
+      { name: 'Trapeze canopy', z0: z2, z1: z3, hint: 'Hold {grab}: Flo leaps for the bar when it glows. Let go to fly off.', wide: true },
+      { name: 'Basket bridges', z0: z3, z1: finish.z, hint: '{spin} smashes crates. Jump over sparking cables.', wide: true },
     ],
-    // game time: rocking trays rock, rusty ones count down and fall, trapezes swing
-    step(t, dt) {
+    // Flo's spin smashes a crate: the planks fly, and the fixings inside jump out and are his. Returns how many [nuts, washers] that was.
+    smash(s) {
+      const got = [0, 0];
+      s.gone = true;
+      s.picks.forEach((p, k) => { p.got = true; p.pop = -0.5 - 0.3 * k; got[p.kind]++; });
+      for (let k = 0; k < 12; k++) emit(s.cx + rnd(0.8), s.base + 0.2 + Math.random() * 0.8, s.cz + rnd(0.8), rnd(8), 2 + Math.random() * 5, rnd(8), 0.8, 0.5, 0.1, k % 2 ? 0x9a6b3a : 0x6e4a26);
+      return got;
+    },
+    // game time: rocking trays rock, rusty ones count down and fall, trapezes swing, cables spark. pz = where Flo is: only the cables near him throw sparks.
+    step(t, dt, pz) {
+      for (const s of sparks) {
+        if (s.kind) { const ph = (t + s.off) % ZAP_PER; s.live = ph < ZAP_ON; s.warn = ph > ZAP_PER - ZAP_WARN; }
+        if (s.live && Math.abs(pz - s.z) < 45 && Math.random() < dt * (s.kind ? 45 : 24)) {
+          const tip = s.kind || Math.random() < 0.4 ? 0 : Math.random() < 0.5 ? -1 : 1;   // a cable on the deck sparks mostly from its two tips
+          emit(tip ? s.x + tip * s.hw : s.x + rnd(s.w), s.y + (s.kind ? 0.5 + Math.random() * 3 : tip ? 1.15 : 0.4), s.z, rnd(4), 1 + Math.random() * 3, rnd(4), 0.25 + Math.random() * 0.3, 0.07, 0.07, 0xfff0a0);
+        }
+      }
+      for (const b of bits) if (b.life > 0) { b.life -= dt; b.vy -= 16 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; }
       for (const s of traps) s.step(dt);
       for (const s of moving) {
         if (s.rock) s.rb = s.rock * Math.sin(t * 1.5);
@@ -413,7 +554,7 @@ export function buildLevel(scene) {
     reset(all) {
       for (const s of moving) { s.touch = -1; s.gone = false; s.drop = s.fallV = 0; }
       for (const s of traps) s.reset();
-      if (all) { for (const p of pickups) { p.got = p.hid = false; p.pop = 0; } for (const p of tips) p.on = false; }
+      if (all) { for (const p of pickups) { p.got = p.hid = false; p.pop = 0; } for (const p of tips) p.on = false; for (const s of crates) s.gone = false; }
     },
     // drawing
     update(t, pz, dt) {
@@ -447,11 +588,33 @@ export function buildLevel(scene) {
         if (p.got) {
           if (p.hid) continue;
           p.pop += dt * 4; k = Math.max(1e-4, 1 - p.pop); y += p.pop * 1.3; p.hid = p.pop >= 1;
-        }
+        } else if (p.box) k = 1e-4;   // still inside its crate
         dummy.position.set(p.x, y, p.z); dummy.rotation.y = t * 3 + p.z * 0.7; dummy.scale.setScalar(k); dummy.updateMatrix();
         pm[p.kind].setMatrixAt(p.i, dummy.matrix);
       }
       pm[0].instanceMatrix.needsUpdate = pm[1].instanceMatrix.needsUpdate = true;
+      // sparking cables: bright and flickering when live, a dim blink when a hanging one is about to come on
+      sparks.forEach((s, i) => {
+        const k = s.live ? 0.55 + 0.45 * Math.random() : s.warn && Math.sin(t * 40) > 0 ? 0.3 : 0, yc = s.kind ? s.y + 2.4 : s.y + 0.33, dim = s.kind ? 0.45 * k : k;   // the sheet between hanging cables is dimmer, so the cables and arcs show through it
+        zd.position.set(s.x, yc, s.z); zd.rotation.set(0, 0, 0); zd.scale.set(k ? s.w + 0.3 : 1e-4, s.kind ? 4 : 0.45, s.kind ? 0.1 : 0.3); zd.updateMatrix();
+        zaps.setMatrixAt(i * 3, zd.matrix); zaps.setColorAt(i * 3, tc.setRGB(0.35 * dim, 0.6 * dim, dim));
+        for (let j = 1; j < 3; j++) {
+          const f = 0.22 + Math.random() * 0.2;
+          if (s.kind) { zd.position.set(s.x, s.y + 0.6 + Math.random() * 3.4, s.z); zd.rotation.set(0, 0, rnd(1.2)); zd.scale.set(s.live ? s.w * (0.5 + 0.5 * Math.random()) : 1e-4, 0.07, 0.07); }
+          else { zd.position.set(s.x + (j * 2 - 3) * s.hw, s.y + 1.15, s.z); zd.scale.set(f, f, f); }
+          zd.updateMatrix();
+          zaps.setMatrixAt(i * 3 + j, zd.matrix); zaps.setColorAt(i * 3 + j, tc.setRGB(1, 1, 1));
+        }
+      });
+      zaps.instanceMatrix.needsUpdate = true; if (zaps.instanceColor) zaps.instanceColor.needsUpdate = true;
+      bits.forEach((b, i) => {
+        const k = b.life > 0 ? Math.min(1, b.life * 5) : 0;
+        zd.position.set(b.x || 0, b.y || 0, b.z || 0); zd.rotation.set(b.life * 9, b.life * 7, 0); zd.scale.set(k * b.sx || 1e-4, k * b.sy || 1e-4, k * b.sy || 1e-4); zd.updateMatrix();
+        bitMesh.setMatrixAt(i, zd.matrix);
+      });
+      bitMesh.instanceMatrix.needsUpdate = true;
+      crates.forEach((s, i) => { zd.position.set(s.cx, s.base, s.cz); zd.rotation.set(0, 0, 0); zd.scale.setScalar(s.gone ? 1e-4 : 1); zd.updateMatrix(); crateMesh.setMatrixAt(i, zd.matrix); });
+      crateMesh.instanceMatrix.needsUpdate = true;
     },
   };
 }

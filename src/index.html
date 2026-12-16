@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Flo's First Fix</title>
-<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, along slabs and tilting cable tray above a ruined jungle, jumping gaps, crossing rusty tray that drops away, swinging from channel trapezes on threaded rod and collecting hex nuts and washers on the way to the finish arch. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard. Stage 3 build: the tray run and the trapeze canopy.">
+<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, along slabs and tilting cable tray above a ruined jungle, jumping gaps, crossing rusty tray that drops away, swinging from channel trapezes on threaded rod, crossing wire basket bridges between ruined towers, jumping sparking cables, smashing crates and collecting hex nuts and washers on the way to the finish arch. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard. Stage 4 build: the tray run, the trapeze canopy and the basket bridges.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -52,6 +52,7 @@ body:not(.touch) #toast{bottom:52px;max-width:92vw}
 #toast.on{opacity:1}
 #fade{position:fixed;inset:0;background:#000421;opacity:0;transition:opacity .25s;pointer-events:none}
 #fade.on{opacity:1}
+#fade.zap{background:#C0D1E4}
 #start{position:fixed;inset:0;background:#024892;display:flex;align-items:center;justify-content:center;padding:56px 24px 20px;overflow:auto}
 #tab{position:absolute;top:0;left:calc(28px + env(safe-area-inset-left));height:44px;min-width:128px;background:#ED721A;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:19px;letter-spacing:.06em}
 #tab img{height:44px;display:block}
@@ -62,7 +63,7 @@ h1{margin:0;font-weight:600;font-size:clamp(30px,6vw,46px);line-height:1}
 .how{margin:0;padding:12px 14px 12px 32px;background:#005CA9;border-radius:12px;font-size:14px;line-height:1.55}
 .how.t,body.touch .how.k{display:none}
 body.touch .how.t{display:block}
-#playCp{height:52px}
+#playCp,#playSkip{height:52px}
 #play{height:52px;padding:0 40px;border:0;border-radius:12px;background:#ED721A;color:#fff;font:600 18px Inter,system-ui,sans-serif;cursor:pointer}
 #panel{position:fixed;inset:0;background:rgba(0,4,33,.8);display:flex;align-items:center;justify-content:center;padding:20px}
 [hidden]{display:none!important}
@@ -114,10 +115,10 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
   <div id="card">
     <div class="line"></div>
     <h1>Flo's First Fix</h1>
-    <p class="sub">Stage 3 – the trapeze canopy. Collect hex nuts and get Flo to the finish arch.</p>
-    <ul class="how t"><li>Left thumb anywhere on the left side to move</li><li>Jump, then tap again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li><li>Trapezes: hold Grab and Flo leaps for the bar when it glows. Let go to fly to the next one</li></ul>
-    <ul class="how k"><li>Arrow keys or W A S D to move</li><li>Space to jump, then again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li><li>Trapezes: hold G and Flo leaps for the bar when it glows. Let go to fly to the next one</li><li>E to spin, P to pause, R to restart</li></ul>
-    <div class="row"><button id="play" autofocus>Play</button><button class="go alt" id="playCp" hidden></button></div>
+    <p class="sub">Stage 4 – the basket bridges. Collect hex nuts and get Flo to the finish arch.</p>
+    <ul class="how t"><li>Left thumb anywhere on the left side to move</li><li>Jump, then tap again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li><li>Trapezes: hold Grab and Flo leaps for the bar when it glows. Let go to fly to the next one</li><li>Spin smashes crates. Jump sparking cables, and wait for hanging ones to stop</li></ul>
+    <ul class="how k"><li>Arrow keys or W A S D to move</li><li>Space to jump, then again in the air for a double jump</li><li>Tray tilts: steer against the slope. Rusty tray drops away, so keep moving</li><li>Trapezes: hold G and Flo leaps for the bar when it glows. Let go to fly to the next one</li><li>E spins and smashes crates. Jump sparking cables, and wait for hanging ones to stop</li><li>P to pause, R to restart</li></ul>
+    <div class="row"><button id="play" autofocus>Play</button><button class="go alt" id="playCp" hidden></button><button class="go alt" id="playSkip"></button></div>
   </div>
 </div>
 <script>/*BUNDLE*/</script>

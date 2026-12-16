@@ -51,6 +51,7 @@ const input = createInput();
 const SPEED = 8.2, ACC = 46, AIR = 26, GRAV = 26, JUMP = 9.5, JUMP2 = 9, STEP = 0.35, HEIGHT = 1.6, RW = 0.35, RS = 0.25, SLIDE = 11, LIVES = 3;
 // trapezes: how close his hands must be to a bar to catch it (along the course, and up or down), the hop he gets for letting go, and how long before he can catch the same bar again
 const CATCH_Z = 1.1, CATCH_Y = 1.0, HOP = 3, REGRAB = 0.45, PULL = 3.5, AIM = 0.8, WANT = 0.7, MIN_HANG = 0.3, CP_KEY = 'flo.checkpoint';
+const SMASH = 1.6;   // how close a crate's middle must be for a spin to smash it
 const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, ground: null, coyote: 0, buffer: 0, jumps: 0, yaw: 0, spin: -1, spinCd: 0, flip: -1, dead: 0, won: 0, deaths: 0, t: 0, safe: level.spawn, hang: null, lock: null, lockT: 0, flung: false, oy: 0, oz: 0, tilt: 0, target: null, reach: false, want: 0, hangT: 0, grabWas: false };
 const G = { nuts: 0, washers: 0, lives: LIVES, time: 0, sec: 0, paused: false, over: false, cp: null };   // the run so far; cp = the checkpoint reached
 const approach = (v, t, d) => v < t ? Math.min(v + d, t) : Math.max(v - d, t);
@@ -85,6 +86,7 @@ function restart(cp) {
     Object.assign(G, { nuts: cp.nuts, washers: cp.washers, time: cp.time, cp });
     pickups.forEach((p, k) => { p.got = cp.got[k] === '1'; p.pop = p.got ? 1 : 0; });
   }   // a checkpoint saved by an older build of the level still gives the place, and is saved afresh as he lands there
+  for (const b of level.crates) b.gone = b.picks.every(p => p.got);   // crates he had already smashed stay smashed
   P.dead = P.won = 0; P.safe = c ? c.spawn : level.spawn; place(P.safe, c ? Math.PI : 0);
   fade(false); panel();
 }
@@ -136,9 +138,15 @@ function letGo(hop) {
   }
 }
 
+// losing a life: a fall, or a live cable (zap = a pale flash instead of the dark fade)
+function die(zap) {
+  if (P.dead || G.over) return;
+  P.dead = 0.45; P.deaths++; G.lives--; fade(true, zap);
+}
+
 function tick(dt) {
   P.t += dt;
-  level.step(P.t, dt);
+  level.step(P.t, dt, P.z);
   input.poll();
   if (input.takeRestart()) return restart(G.cp);
   const free = !P.dead && !P.won && !G.over;
@@ -226,9 +234,12 @@ function tick(dt) {
   if (input.takeSpin() && free && !P.hang && P.spin < 0 && P.spinCd <= 0) P.spin = 0;
   if (P.spin >= 0) { P.spin += dt / 0.45; if (P.spin >= 1) { P.spin = -1; P.spinCd = 0.12; } }
   if (P.flip >= 0) { P.flip += dt / 0.5; if (P.flip >= 1) P.flip = -1; }
+  // a spin smashes any crate within reach, and a live cable costs a life
+  if (P.spin >= 0 && free) for (const b of level.crates) if (!b.gone && Math.abs(b.cx - P.x) < SMASH && Math.abs(b.cz - P.z) < SMASH && Math.abs(b.base - P.y) < 1.6) { const got = level.smash(b); G.nuts += got[0]; G.washers += got[1]; }
+  if (free) for (const s of level.sparks) if (s.live && Math.abs(P.z - s.z) < s.dz && Math.abs(P.x - s.x) < s.hw && P.y < s.hi && P.y + HEIGHT > s.lo) die(true);
 
   // pick-ups, and which section he is in
-  if (free) for (const p of pickups) if (!p.got && Math.abs(p.x - P.x) < 0.8 && Math.abs(p.z - P.z) < 0.8 && Math.abs(p.y - P.y - 0.85) < 1.2) { p.got = true; if (p.kind) G.washers++; else G.nuts++; }
+  if (free) for (const p of pickups) if (!p.got && !p.box && Math.abs(p.x - P.x) < 0.8 && Math.abs(p.z - P.z) < 0.8 && Math.abs(p.y - P.y - 0.85) < 1.2) { p.got = true; if (p.kind) G.washers++; else G.nuts++; }
   let sec = 0;
   while (sec < level.sections.length - 1 && P.z < level.sections[sec].z1) sec++;
   if (sec > G.sec && level.sections[sec].hint) toast(level.sections[sec].hint, 4500);
@@ -238,7 +249,7 @@ function tick(dt) {
   level.lit = P.reach ? P.target : null;
 
   // falling off costs a life; finishing
-  if (P.y < P.safe.y - 12 && !P.dead && !G.over) { P.dead = 0.45; P.deaths++; G.lives--; fade(true); }
+  if (P.y < P.safe.y - 12) die();
   if (P.dead) {
     P.dead -= dt;
     if (P.dead <= 0) {
@@ -264,7 +275,7 @@ function tick(dt) {
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tp = new THREE.Vector3(), tl = new THREE.Vector3();
 let camY = 0, camWide = 0, portrait = false;
 function updateCamera(dt) {
-  // on a trapeze the camera stays level and follows only part of the swing, so the swing can be seen; in the canopy it sits a little further back
+  // on a trapeze the camera stays level and follows only part of the swing, so the swing can be seen; in the canopy and on the bridges it sits a little further back and higher
   const t = P.hang, lowest = P.safe.y - 2.5, y = t ? t.py - t.L - HANG : Math.max(P.y, lowest), z = t ? t.pz + (P.z - t.pz) * 0.4 : P.z;
   if (snapCam) camY = y;
   else if (P.grounded || t || y < camY) camY += (y - camY) * (1 - Math.exp(-(y < camY ? 10 : 5) * dt));
@@ -300,8 +311,8 @@ function drawHud() {
   if (shown.hot !== hot) { shown.hot = hot; $('bGrab').classList.toggle('hot', hot); }
 }
 let toastTimer = 0;
-function toast(msg, ms) { const t = $('toast'); t.textContent = msg.replace('{grab}', document.body.classList.contains('touch') ? 'Grab' : 'G'); t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 1800); }
-function fade(on) { $('fade').classList.toggle('on', on); }
+function toast(msg, ms) { const t = $('toast'), touch = document.body.classList.contains('touch'); t.textContent = msg.replace('{grab}', touch ? 'Grab' : 'G').replace('{spin}', touch ? 'Spin' : 'E'); t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 1800); }
+function fade(on, zap) { $('fade').classList.toggle('zap', !!zap); $('fade').classList.toggle('on', on); }
 
 // panel('pause' | 'over' | 'win') stops the game and shows the card; panel() closes it and carries on
 let panelKind = '';
@@ -313,7 +324,7 @@ function panel(kind) {
   const [title, text, main, alt] = {
     pause: ['Paused', level.sections[G.sec].name + ' · ' + stats, 'Resume', 'Restart level'],
     over: ['Out of lives', 'Flo goes back to ' + (G.cp ? 'the checkpoint at ' + level.checkpoints[G.cp.i].name : 'the depot gate') + ' with ' + LIVES + ' lives.', 'Try again', G.cp ? 'Restart level' : ''],
-    win: ['Trapeze canopy complete', stats + ' · Lives left ' + G.lives, 'Play again', ''],
+    win: ['Basket bridges complete', stats + ' · Lives left ' + G.lives, 'Play again', ''],
   }[kind];
   $('pTitle').textContent = title; $('pText').textContent = text; $('pMain').textContent = main;
   $('pAlt').textContent = alt; $('pAlt').hidden = !alt;
@@ -366,6 +377,10 @@ const play = cp => {
 };
 $('play').addEventListener('click', () => play());
 $('playCp').addEventListener('click', () => play(savedCp));
+// For testing this build: go straight to the newest section. Take this button out when the level is finished.
+const skip = level.checkpoints.length - 1;
+$('playSkip').textContent = 'Skip to ' + level.checkpoints[skip].name; $('playSkip').hidden = !!savedCp && savedCp.i === skip;
+$('playSkip').addEventListener('click', () => play({ i: skip, got: '' }));
 
 if (TEST) {
   window.__flo = {
