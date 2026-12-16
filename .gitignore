@@ -1,0 +1,5 @@
+node_modules/
+dist/
+src/logo.js
+test/*.png
+test/*.jpg

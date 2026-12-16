@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flo's First Fix</title>
+<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, along a test track above a ruined jungle, running, jumping, double jumping and spinning to reach the finish arch. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard. Stage 1 test build.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Armaflo brand: Inter 400/600, Blue #024892, Light Blue #005CA9, Dark Blue #000421, Orange #ED721A, Sky #C0D1E4 */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#1f3326;color:#fff;font-family:Inter,system-ui,sans-serif;letter-spacing:-.02em;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.pill{background:rgba(0,4,33,.72);border-radius:10px;padding:6px 12px;font-size:13px}
+#hud{position:fixed;top:calc(12px + env(safe-area-inset-top));left:calc(14px + env(safe-area-inset-left));pointer-events:none}
+#keys{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);white-space:nowrap;transition:opacity .6s;pointer-events:none}
+#keys.off,body.touch #keys{opacity:0}
+#rot{display:none;position:fixed;top:calc(52px + env(safe-area-inset-top));left:14px;right:14px;text-align:center;pointer-events:none}
+#touch{display:none}
+body.touch #touch{display:block}
+@media (orientation:portrait){body.touch #rot{display:block}}
+#stickZone{position:fixed;left:0;top:0;bottom:0;width:50%}
+#stick{position:fixed;left:calc(30px + env(safe-area-inset-left));bottom:calc(24px + env(safe-area-inset-bottom));width:120px;height:120px;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.45);pointer-events:none}
+#knob{position:absolute;left:32px;top:32px;width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.75)}
+.btn{position:fixed;border-radius:50%;border:3px solid #fff;color:#fff;font:600 15px Inter,system-ui,sans-serif;letter-spacing:-.02em;padding:0;touch-action:none}
+.btn.down{transform:scale(.92);filter:brightness(1.15)}
+#bJump{right:calc(22px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));width:92px;height:92px;background:#ED721A;font-size:18px}
+#bGrab{right:calc(124px + env(safe-area-inset-right));bottom:calc(26px + env(safe-area-inset-bottom));width:66px;height:66px;background:#024892;opacity:.4}
+#bSpin{right:calc(60px + env(safe-area-inset-right));bottom:calc(122px + env(safe-area-inset-bottom));width:60px;height:60px;background:#005CA9}
+#toast{position:fixed;top:20%;left:50%;transform:translateX(-50%);font-weight:600;font-size:20px;padding:10px 18px;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1}
+#fade{position:fixed;inset:0;background:#000421;opacity:0;transition:opacity .25s;pointer-events:none}
+#fade.on{opacity:1}
+#start{position:fixed;inset:0;background:#024892;display:flex;align-items:center;justify-content:center;padding:56px 24px 20px;overflow:auto}
+#tab{position:absolute;top:0;left:calc(28px + env(safe-area-inset-left));height:44px;min-width:128px;background:#ED721A;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:19px;letter-spacing:.06em}
+#tab img{height:44px;display:block}
+#card{width:100%;max-width:520px;display:flex;flex-direction:column;gap:12px}
+.line{width:40px;height:1.3px;background:#ED721A}
+h1{margin:0;font-weight:600;font-size:clamp(30px,6vw,46px);line-height:1}
+.sub{margin:0;color:#C0D1E4;font-size:15px;line-height:1.4}
+.how{margin:0;padding:12px 14px 12px 32px;background:#005CA9;border-radius:12px;font-size:14px;line-height:1.55}
+.how.t,body.touch .how.k{display:none}
+body.touch .how.t{display:block}
+#play{align-self:flex-start;height:52px;padding:0 40px;border:0;border-radius:12px;background:#ED721A;color:#fff;font:600 18px Inter,system-ui,sans-serif;cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><span class="pill">Stage 1 · test track</span></div>
+<div id="rot"><span class="pill">Turn your phone sideways for the best view</span></div>
+<div id="keys" class="pill">Arrow keys or W A S D to move · Space to jump, again in the air for a double jump · E to spin · R to restart</div>
+<div id="touch">
+  <div id="stickZone"></div>
+  <div id="stick"><div id="knob"></div></div>
+  <button class="btn" id="bSpin">Spin</button>
+  <button class="btn" id="bGrab" aria-label="Grab, coming in stage 3">Grab</button>
+  <button class="btn" id="bJump">Jump</button>
+</div>
+<div id="toast" class="pill" role="status"></div>
+<div id="fade"></div>
+<div id="start">
+  <div id="tab">ARMAFLO</div>
+  <div id="card">
+    <div class="line"></div>
+    <h1>Flo's First Fix</h1>
+    <p class="sub">Stage 1 – test track. Get Flo to the finish arch.</p>
+    <ul class="how t"><li>Left thumb anywhere on the left side to move</li><li>Jump, then tap again in the air for a double jump</li><li>Spin makes Flo spin (Grab arrives in stage 3)</li></ul>
+    <ul class="how k"><li>Arrow keys or W A S D to move</li><li>Space to jump, then again in the air for a double jump</li><li>E to spin, R to restart</li></ul>
+    <button id="play" autofocus>Play</button>
+  </div>
+</div>
+<script>/*BUNDLE*/</script>
+</body>
+</html>
