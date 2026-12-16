@@ -500,23 +500,24 @@ export function buildLevel(scene) {
   glow.matrixAutoUpdate = false; glow.frustumCulled = false; glow.visible = false; scene.add(glow);
 
   // sparking cables: three glow boxes each (a bar of light and its two glowing tips, or a sheet of light and two arcs that jump about). Crates: one instanced mesh. Bits: a pool of small boxes for sparks and flying planks.
-  const zd = new THREE.Object3D(), NB = 150, bits = Array.from({ length: NB }, () => ({ life: 0 }));
-  const zaps = new THREE.InstancedMesh(BOX, MAT.zap, sparks.length * 3), bitMesh = new THREE.InstancedMesh(BOX, MAT.bit, NB);
+  const zd = new THREE.Object3D(), NB = 260, bits = Array.from({ length: NB }, () => ({ life: 0 }));
+  // the last five glow boxes are the flare and the bolts around Flo when a cable gets him
+  const zaps = new THREE.InstancedMesh(BOX, MAT.zap, sparks.length * 3 + 5), bitMesh = new THREE.InstancedMesh(BOX, MAT.bit, NB);
   const post = [-0.5, 0.5].flatMap(x => [-0.5, 0.5].map(z => [x, 0.55, z, 0.14, 1.1, 0.14, 0x6e4a26]));
   const crateGeo = boxesGeo([[0, 0.55, 0, 1, 1, 1, 0x9a6b3a], [0, 0.07, 0, 1.1, 0.14, 1.1, 0x6e4a26], [0, 1.03, 0, 1.1, 0.14, 1.1, 0x6e4a26], ...post, [0, 0.55, 0.51, 0.56, 0.3, 0.02, 0x024892], [0, 0.63, 0.525, 0.2, 0.03, 0.02, 0xED721A]]);
   const crateMesh = new THREE.InstancedMesh(crateGeo, MAT.tray, crates.length);
   for (const im of [zaps, bitMesh, crateMesh]) { im.frustumCulled = false; scene.add(im); }
   for (let i = 0; i < NB; i++) bitMesh.setColorAt(i, tc.set(0xffffff));
   let nb = 0;
-  function emit(x, y, z, vx, vy, vz, life, sx, sy, hex) {
+  function emit(x, y, z, vx, vy, vz, life, sx, sy, hex, g = 16) {   // g = how hard it falls (smoke rises)
     nb = (nb + 1) % NB;
-    Object.assign(bits[nb], { x, y, z, vx, vy, vz, life, sx, sy });
+    Object.assign(bits[nb], { x, y, z, vx, vy, vz, life, sx, sy, g });
     bitMesh.setColorAt(nb, tc.set(hex)); bitMesh.instanceColor.needsUpdate = true;
   }
   const rnd = k => (Math.random() - 0.5) * k;
 
   return {
-    solids, pickups, traps, tips, checkpoints, sparks, crates, lit: null, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
+    solids, pickups, traps, tips, checkpoints, sparks, crates, lit: null, shock: null, smoke: null, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
     sections: [
       { name: 'Depot gate', z0: 2, z1 },
       { name: 'Tray run', z0: z1, z1: z2, hint: 'Steer against the tilt. Rusty tray drops away.' },
@@ -540,7 +541,11 @@ export function buildLevel(scene) {
           emit(tip ? s.x + tip * s.hw : s.x + rnd(s.w), s.y + (s.kind ? 0.5 + Math.random() * 3 : tip ? 1.15 : 0.4), s.z, rnd(4), 1 + Math.random() * 3, rnd(4), 0.25 + Math.random() * 0.3, 0.07, 0.07, 0xfff0a0);
         }
       }
-      for (const b of bits) if (b.life > 0) { b.life -= dt; b.vy -= 16 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; }
+      // shock and smoke are set by the game: where Flo is while a cable has him, and while he stands there charred afterwards
+      const sh = this.shock, sm = this.smoke;
+      if (sh) for (let k = 0; k < 3; k++) emit(sh.x, sh.y + 0.5 + Math.random() * 1.2, sh.z, rnd(11), 2 + rnd(11), rnd(11), 0.25 + Math.random() * 0.35, 0.09, 0.09, k ? 0xfff0a0 : 0xffffff);
+      if (sm && Math.random() < dt * 40) emit(sm.x + rnd(0.5), sm.y + 1.2 + Math.random() * 0.7, sm.z + rnd(0.5), rnd(0.6), 0.8 + Math.random(), rnd(0.6), 0.7, 0.22, 0.22, 0x3a3a3a, -2);
+      for (const b of bits) if (b.life > 0) { b.life -= dt; b.vy -= b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; }
       for (const s of traps) s.step(dt);
       for (const s of moving) {
         if (s.rock) s.rb = s.rock * Math.sin(t * 1.5);
@@ -606,6 +611,13 @@ export function buildLevel(scene) {
           zaps.setMatrixAt(i * 3 + j, zd.matrix); zaps.setColorAt(i * 3 + j, tc.setRGB(1, 1, 1));
         }
       });
+      // the shock: a flare around Flo and four bolts that jump about
+      for (let j = 0, sh = this.shock; j < 5; j++) {
+        const l = j ? 0.5 + Math.random() * 1.1 : 1 + Math.random() * 0.9;
+        if (sh) { zd.position.set(sh.x + (j ? rnd(1.1) : 0), sh.y + (j ? 0.3 + Math.random() * 1.7 : 1.1), sh.z + (j ? rnd(0.8) : 0)); zd.rotation.set(rnd(6), rnd(6), rnd(6)); zd.scale.set(l, j ? 0.1 : l, j ? 0.1 : l); }
+        else zd.scale.setScalar(1e-4);
+        zd.updateMatrix(); zaps.setMatrixAt(sparks.length * 3 + j, zd.matrix); zaps.setColorAt(sparks.length * 3 + j, j ? tc.setRGB(1, 1, 1) : tc.setRGB(0.1, 0.22, 0.5));
+      }
       zaps.instanceMatrix.needsUpdate = true; if (zaps.instanceColor) zaps.instanceColor.needsUpdate = true;
       bits.forEach((b, i) => {
         const k = b.life > 0 ? Math.min(1, b.life * 5) : 0;

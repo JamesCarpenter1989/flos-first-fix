@@ -56,6 +56,10 @@ BOT = r"""
   // stand Flo in sparking cable k: when it is live, and for a hanging one also when it is dark. Each answer is how many lives that cost (1 then 0).
   window.__zap = k => { const s = SP[k], out = [s.kind]; for (const live of s.kind ? [true, false] : [true]) { F.restart({ i: 1, got: '' });
     for (let n = 0; n < 400 && (s.live !== live || s.warn); n++) F.sim(1); const d = P.deaths; P.x = s.x; P.z = s.z; P.y = s.y + 0.02; P.vx = P.vy = P.vz = 0; F.sim(3); out.push(P.deaths - d); } return out; };
+  // the whole shock: the stages it goes through, that the current holds him still, and where and how he comes back
+  window.__shock = () => { const s = SP[0]; F.restart({ i: 1, got: '' }); F.sim(5); P.x = s.x; P.z = s.z; P.y = s.y + 0.02; const seen = []; let moved = 0;
+    for (let i = 0; i < 110; i++) { F.sim(1, () => ({ y: 1, x: 1 })); if (!seen.includes(P.shock)) seen.push(P.shock); if (P.shock === 2) moved = Math.max(moved, Math.hypot(P.z - s.z, P.x - s.x)); }
+    return { stages: seen, moved_while_held: +moved.toFixed(2), lives: G.lives, back_at: +P.z.toFixed(1), fade: document.getElementById('fade').className }; };
   // run at the first crate without spinning (it should stop him), then spin
   window.__crate = () => { F.restart({ i: 1, got: '' }); const b = CR[0]; F.sim(150, () => ({ y: 1 })); const stuck = [+(P.z - b.cz).toFixed(2), b.gone, G.nuts];
     F.sim(1, () => ({ y: 1, spin: true })); F.sim(60, () => ({ y: 1 })); return { stopped_at: stuck, after_spin: [b.gone, G.nuts, +(P.z - b.cz).toFixed(1)] }; };
@@ -128,7 +132,7 @@ with sync_playwright() as p:
     pg.evaluate('window.__tapj = false; window.__jd = 1.7')
     # live cables cost a life, dark ones do not; a crate stops him until he spins; standing still on the swaying basket costs a life
     zap = [pg.evaluate('__zap(%d)' % k) for k in range(pg.evaluate('__SP.length'))]
-    crate = pg.evaluate('__crate()')
+    crate = pg.evaluate('__crate()'); shock = pg.evaluate('__shock()')
     pg.evaluate('__flo.restart()'); sway = pg.evaluate('__stand("basket", 6, 0.5, 600)')
     # the Grab button lights up while a bar is in reach and Grab is not held
     pg.evaluate('__flo.restart({ i: 0, got: "" }); __flo.sim(1); for (let i = 0; i < 600 && !__flo.P.reach; i++) __flo.sim(1, () => ({ y: 1 })); __flo.shot()')
@@ -160,7 +164,7 @@ with sync_playwright() as p:
     pg.evaluate('localStorage.clear()'); load()
     skip = [pg.evaluate('document.getElementById("playSkip").hidden'), pg.evaluate('document.getElementById("playSkip").textContent')]
     pg.click('#playSkip'); pg.evaluate('__flo.sim(2)'); skip.append(pg.evaluate('[+__flo.P.z.toFixed(1), __flo.level.checkpoints[1].spawn.z, __flo.G.lives]'))
-    print(json.dumps({'frames': frames, 'run': run, 'info': info, 'crates_smashed': crates, 'sweep_rel_lives_nuts_checkpoint': sweep, 'bridges_tap_jd_lives_nuts_washers_time': bridges, 'zap_kind_live_dark': zap, 'crate': crate, 'sway_lives_deaths_paused': sway,
+    print(json.dumps({'frames': frames, 'run': run, 'info': info, 'crates_smashed': crates, 'sweep_rel_lives_nuts_checkpoint': sweep, 'bridges_tap_jd_lives_nuts_washers_time': bridges, 'zap_kind_live_dark': zap, 'crate': crate, 'shock': shock, 'sway_lives_deaths_paused': sway,
                       'skip_button': skip, 'hot_reach_button_glow': hot, 'checkpoint': cp, 'hang': hang, 'thumb_jumpHeld_grab_jumped': thumb, 'lives_deaths_paused': lives,
                       'over': over, 'after_try_again': again, 'logs': logs[:12]}, indent=1))
     b.close()

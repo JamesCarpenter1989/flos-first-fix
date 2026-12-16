@@ -33,6 +33,22 @@ function logoTexture(src) {
   return tex;
 }
 
+// Bones for the electric shock: white shapes that show through his body in the x-ray flashes. Each one sits in the part it belongs to, so it follows his pose.
+const BONE = new THREE.MeshBasicMaterial({ color: 0xf2fbff, depthTest: false, fog: false }), SOCKET = new THREE.MeshBasicMaterial({ color: 0x000421, depthTest: false, fog: false });
+const CUBE = new THREE.BoxGeometry(1, 1, 1);
+// How Flo looks while a live cable has him: 0 = himself, 1 = x-ray (dark, with his bones showing), 2 = white-hot, 3 = charred (soot black; his eyes stay as they are). [colour, glow] for each.
+const LOOK = [null, [0x0a1c44, 0x040c26], [0xffffff, 0xbfe8ff], [0x1c1b1a, 0x000000]];
+export function shockFlo(f, mode) {
+  if (f.mode === mode) return;
+  f.mode = mode;
+  for (const k in M) {
+    const own = !mode || (mode === 3 && (k === 'white' || k === 'green'));
+    M[k].color.set(own ? C[k] : LOOK[mode][0]); M[k].emissive.set(own ? 0 : LOOK[mode][1]);
+  }
+  f.logoMat.color.set(mode ? LOOK[mode][0] : 0xffffff); f.logoMat.emissive.set(mode ? LOOK[mode][1] : 0);
+  for (const b of f.bones) b.visible = mode === 1;
+}
+
 // Flo faces +Z. root sits at his feet; body pivots at his middle.
 export function createFlo(logoSrc) {
   const root = new THREE.Group(), body = new THREE.Group();
@@ -96,15 +112,27 @@ export function createFlo(logoSrc) {
   add(tail2, sph(0.12), M.cream, 0, 0.04, -0.33, 1, 1, 1.25);
   root.scale.setScalar(1.12);
 
-  return { root, body, head, eyes, armA, armB, legA, legB, tail, tail2, a: { phase: 0, lean: 0, bob: 0, head: 0 } };
+  const bones = [];
+  const bone = (parent, geo, x, y, z, sx = 1, sy = 1, sz = 1, m = BONE) => { const b = add(parent, geo, m, x, y, z, sx, sy, sz); b.visible = false; b.renderOrder = m === BONE ? 5 : 6; bones.push(b); };
+  bone(body, CUBE, 0, 0.03, 0, 0.06, 0.56, 0.06);                                              // spine
+  for (const y of [0.2, 0.09, -0.02]) bone(body, CUBE, 0, y, 0, 0.42 - Math.abs(y - 0.09), 0.045, 0.05);   // ribs
+  bone(body, CUBE, 0, -0.22, 0, 0.3, 0.07, 0.06);                                              // hips
+  bone(head, sph(0.25), 0, 0.02, 0, 1.05, 0.95, 1);                                            // skull
+  bone(head, CUBE, 0, -0.1, 0.3, 0.14, 0.1, 0.24);                                             // snout
+  for (const s of [1, -1]) bone(head, sph(0.075, 10, 8), s * 0.11, 0.04, 0.2, 1, 1, 0.5, SOCKET);
+  for (const g of [armA, armB]) bone(g, CUBE, 0, -0.2, 0, 0.05, 0.3, 0.05);
+  for (const g of [legA, legB]) bone(g, CUBE, 0, -0.17, 0, 0.06, 0.26, 0.06);
+  bone(tail2, CUBE, 0, 0.02, -0.2, 0.05, 0.05, 0.4);
+
+  return { root, body, head, eyes, armA, armB, legA, legB, tail, tail2, bones, logoMat, mode: 0, a: { phase: 0, lean: 0, bob: 0, head: 0 } };
 }
 
 const ease = t => t * t * (3 - 2 * t);
 
-// s: { speed 0..1, grounded, vy, spin (-1 or 0..1), flip (-1 or 0..1), t, hang, swing (how fast the trapeze is turning) }
+// s: { speed 0..1, grounded, vy, spin (-1 or 0..1), flip (-1 or 0..1), t, hang, swing (how fast the trapeze is turning), shock (1 = rigid in the current, 2 = charred) }
 export function animateFlo(f, s, dt) {
   const a = f.a, k = 1 - Math.exp(-14 * dt);
-  let legA = 0, legB = 0, armA = 0, armB = 0, armZ = 0.14, armLen = 1, armY = 0.2, headX = 0, lean = 0, bob = 0, tailX = 0, tailY = Math.sin(s.t * 3) * 0.3;
+  let legA = 0, legB = 0, legZ = 0, armA = 0, armB = 0, armZ = 0.14, armLen = 1, armY = 0.2, headX = 0, lean = 0, bob = 0, tailX = 0, tailY = Math.sin(s.t * 3) * 0.3;
   if (s.grounded) {
     if (s.speed > 0.05) {
       a.phase += dt * (7 + 9 * s.speed);
@@ -126,8 +154,11 @@ export function animateFlo(f, s, dt) {
     const trail = Math.max(-0.6, Math.min(0.6, s.swing * 0.3));
     armA = armB = -Math.PI; armZ = 0.4; armLen = 1.65; armY = 0.37; headX = 0.3; legA = trail + 0.12; legB = trail - 0.12; lean = 0; tailX = trail; tailY *= 0.4;
   }
+  // a live cable: arms and legs flung out like a star, tail straight up; then charred, he sags
+  if (s.shock === 1) { armA = armB = legA = legB = lean = tailY = 0; armZ = 2.3; legZ = 0.5; headX = -0.25; tailX = -1.3; bob = 0; }
+  else if (s.shock) { armA = armB = 0.15; armZ = 0.1; legA = legB = tailY = 0; lean = 0.12; headX = 0.3; tailX = 0.7; bob = 0; }
   const L = (o, p, v) => { o[p] += (v - o[p]) * k; };
-  L(f.legA.rotation, 'x', legA); L(f.legB.rotation, 'x', legB);
+  L(f.legA.rotation, 'x', legA); L(f.legB.rotation, 'x', legB); L(f.legA.rotation, 'z', legZ); L(f.legB.rotation, 'z', -legZ);
   L(f.armA.rotation, 'x', armA); L(f.armB.rotation, 'x', armB);
   L(f.armA.rotation, 'z', armZ); L(f.armB.rotation, 'z', -armZ);
   for (const arm of [f.armA, f.armB]) { L(arm.scale, 'y', armLen); L(arm.position, 'y', armY); }
@@ -137,6 +168,6 @@ export function animateFlo(f, s, dt) {
   f.body.rotation.x = a.lean + (s.flip >= 0 ? ease(s.flip) * Math.PI * 2 : 0);
   f.body.rotation.y = s.spin >= 0 ? ease(s.spin) * Math.PI * 6 : 0;
   f.head.rotation.x = -a.lean * 0.6 + a.head;
-  const blink = (s.t % 3.4) < 0.12 ? 0.12 : 1;
+  const blink = s.shock === 1 ? 1.5 : (s.t % (s.shock ? 0.45 : 3.4)) < 0.12 ? 0.12 : 1;   // wide-eyed in the current, blinking fast afterwards
   f.eyes[0].scale.y = f.eyes[1].scale.y = blink;
 }

@@ -1,12 +1,13 @@
 // Flo's First Fix: game loop, player physics, pick-ups, HUD and camera.
 import * as THREE from 'three';
-import { createFlo, animateFlo } from './flo.js';
+import { createFlo, animateFlo, shockFlo } from './flo.js';
 import { buildLevel, HANG } from './level.js';
 import { createInput } from './input.js';
 import { LOGO } from './logo.js';
 
 const $ = id => document.getElementById(id);
 const TEST = location.hash === '#test';
+const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;   // no flicker, shake or screen flash for people who have asked their device for less motion
 
 if (LOGO) $('tab').innerHTML = '<img alt="Armaflo" src="' + LOGO + '">';
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
@@ -52,7 +53,7 @@ const SPEED = 8.2, ACC = 46, AIR = 26, GRAV = 26, JUMP = 9.5, JUMP2 = 9, STEP = 
 // trapezes: how close his hands must be to a bar to catch it (along the course, and up or down), the hop he gets for letting go, and how long before he can catch the same bar again
 const CATCH_Z = 1.1, CATCH_Y = 1.0, HOP = 3, REGRAB = 0.45, PULL = 3.5, AIM = 0.8, WANT = 0.7, MIN_HANG = 0.3, CP_KEY = 'flo.checkpoint';
 const SMASH = 1.6;   // how close a crate's middle must be for a spin to smash it
-const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, ground: null, coyote: 0, buffer: 0, jumps: 0, yaw: 0, spin: -1, spinCd: 0, flip: -1, dead: 0, won: 0, deaths: 0, t: 0, safe: level.spawn, hang: null, lock: null, lockT: 0, flung: false, oy: 0, oz: 0, tilt: 0, target: null, reach: false, want: 0, hangT: 0, grabWas: false };
+const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, ground: null, coyote: 0, buffer: 0, jumps: 0, yaw: 0, spin: -1, spinCd: 0, flip: -1, dead: 0, won: 0, deaths: 0, t: 0, safe: level.spawn, hang: null, lock: null, lockT: 0, flung: false, oy: 0, oz: 0, tilt: 0, target: null, reach: false, want: 0, hangT: 0, grabWas: false, shock: 0 };
 const G = { nuts: 0, washers: 0, lives: LIVES, time: 0, sec: 0, paused: false, over: false, cp: null };   // the run so far; cp = the checkpoint reached
 const approach = (v, t, d) => v < t ? Math.min(v + d, t) : Math.max(v - d, t);
 const inside = (s, x, z, pad) => !s.gone && z >= s.minZ - pad && z <= s.maxZ + pad && Math.abs(x - s.cxAt(z)) <= s.hw + pad;
@@ -73,7 +74,7 @@ function place(p, yaw) {
   P.x = p.x; P.y = p.y; P.z = p.z; P.vx = P.vy = P.vz = 0;
   P.grounded = true; P.ground = null; P.jumps = 0; P.spin = P.flip = -1;
   if (P.hang) P.hang.held = false;
-  P.hang = P.lock = null; P.tilt = P.want = 0;
+  P.hang = P.lock = null; P.tilt = P.want = P.shock = 0; shockFlo(flo, 0);
   if (yaw !== undefined) P.yaw = yaw;
   snapCam = true;
 }
@@ -138,10 +139,15 @@ function letGo(hop) {
   }
 }
 
-// losing a life: a fall, or a live cable (zap = a pale flash instead of the dark fade)
+// Losing a life: a fall (a quick dark fade), or a live cable. A shock plays out first, and P.shock says where it has got to:
+// 1 = a pale flash of the screen, 2 = held rigid in the air, flickering between his bones and white-hot, with bolts and sparks, 3 = charred and smoking, 4 = the dark fade.
+const SHOCK = 1.5;   // how long all of that takes
 function die(zap) {
   if (P.dead || G.over) return;
-  P.dead = 0.45; P.deaths++; G.lives--; fade(true, zap);
+  P.deaths++; G.lives--;
+  if (!zap) { P.dead = 0.45; return fade(true); }
+  P.dead = SHOCK; P.shock = 1; P.spin = P.flip = -1;
+  if (!CALM) fade(true, true);
 }
 
 function tick(dt) {
@@ -175,6 +181,7 @@ function tick(dt) {
     P.reach = !!tg && willCatch(tg, P.grounded, 0.9);
     const pull = tg && (grab || !P.grounded) ? pullTo(tg, P.x) : 0;
 
+    if (P.shock && P.shock < 3) P.vx = P.vy = P.vz = 0;   // the current holds him where he is
     // run; a banked tray slides Flo towards its low side
     const slide = P.grounded && P.ground ? -P.ground.bankAt(P.z) * SLIDE : 0, acc = (P.grounded ? ACC : AIR) * dt;
     P.vx = approach(P.vx, ix * SPEED + slide + pull, acc); P.vz = approach(P.vz, -iy * SPEED, acc);
@@ -252,6 +259,8 @@ function tick(dt) {
   if (P.y < P.safe.y - 12) die();
   if (P.dead) {
     P.dead -= dt;
+    const st = !P.shock ? 0 : P.dead > SHOCK - 0.12 ? 1 : P.dead > 0.7 ? 2 : P.dead > 0.3 ? 3 : 4;
+    if (st !== P.shock) { P.shock = st; if (st === 2) fade(false); if (st === 4) fade(true); }
     if (P.dead <= 0) {
       P.dead = 0; level.reset(); place(P.safe);
       if (G.lives <= 0) { G.over = true; panel('over'); } else fade(false);
@@ -261,8 +270,13 @@ function tick(dt) {
   if (P.won > 0.01) { P.won = Math.max(0.01, P.won - dt); if (P.won === 0.01) panel('win'); }
 
   P.tilt += ((P.hang ? P.hang.th : 0) - P.tilt) * (1 - Math.exp(-20 * dt));   // hanging, he lines up with the rods
-  flo.root.position.set(P.x, P.y, P.z); flo.root.rotation.set(P.tilt, P.yaw, 0);
-  animateFlo(flo, { speed: Math.min(1, sp / SPEED), grounded: P.grounded, vy: P.vy, spin: P.spin, flip: P.flip, t: P.t, hang: !!P.hang, swing: P.hang ? P.hang.om : 0 }, dt);
+  // a shock: he turns to face us, is lifted and shaken, and flickers between x-ray and white-hot; then he stands there charred
+  const rigid = P.shock === 1 || P.shock === 2, jit = k => rigid && !CALM ? (Math.random() - 0.5) * k : 0;
+  if (P.shock) { let d = -P.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); P.yaw += d * (1 - Math.exp(-25 * dt)); }
+  shockFlo(flo, !P.shock ? 0 : !rigid ? 3 : CALM || Math.floor(P.t / 0.09) % 2 ? 1 : 2);
+  level.shock = rigid ? P : null; level.smoke = P.shock === 3 ? P : null;
+  flo.root.position.set(P.x + jit(0.12), P.y + (rigid ? 0.3 : 0) + jit(0.08), P.z); flo.root.rotation.set(P.tilt, P.yaw, jit(0.3));
+  animateFlo(flo, { speed: P.shock ? 0 : Math.min(1, sp / SPEED), grounded: P.grounded, vy: P.vy, spin: P.spin, flip: P.flip, t: P.t, hang: !!P.hang, swing: P.hang ? P.hang.om : 0, shock: rigid ? 1 : P.shock ? 2 : 0 }, dt);
   const g = ground(P.x, P.z, P.y + STEP);
   shadow.visible = !!g;
   if (g) {
@@ -285,7 +299,9 @@ function updateCamera(dt) {
   tl.set(P.x * 0.8, camY + 1.3, z - 5);
   if (snapCam) { camPos.copy(tp); camLook.copy(tl); snapCam = false; }
   else { const k = 1 - Math.exp(-8 * dt); camPos.lerp(tp, k); camLook.lerp(tl, k); }
-  camera.position.copy(camPos); camera.lookAt(camLook);
+  camera.position.copy(camPos);
+  if ((P.shock === 1 || P.shock === 2) && !CALM) { camera.position.x += (Math.random() - 0.5) * 0.18; camera.position.y += (Math.random() - 0.5) * 0.18; }   // the shock shakes the view
+  camera.lookAt(camLook);
 }
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
