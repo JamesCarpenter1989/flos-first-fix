@@ -34,7 +34,9 @@ body.play #hud{display:block}
 #bPause i{width:5px;height:16px;background:#fff;border-radius:1px}
 @media (max-width:620px){.hc{top:calc(66px + env(safe-area-inset-top))}}
 #keys{position:fixed;bottom:14px;left:3vw;right:3vw;width:fit-content;margin:0 auto;text-align:center;transition:opacity .6s;pointer-events:none}
-#keys.off,body.touch #keys{opacity:0}
+/* with a keyboard the key hints stay on screen, dimmed after a while; they hide on a phone, and with a pad once read */
+#keys.off{opacity:.6}
+body.touch #keys,body.pad #keys.off{opacity:0}
 /* a gamepad in use: the help line shows the pad's buttons, the on-screen stick and buttons fade out (a touch brings them back), and the button a card would press has a white outline */
 body.pad #keys:not(.off){opacity:1}
 #touch{transition:opacity .3s}
@@ -125,6 +127,7 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
     <p class="sub" id="pText"></p>
     <div class="row"><button class="go" id="pMain">Resume</button><button class="go alt" id="pAlt">Restart level</button></div>
     <div class="row"><button class="go alt sm" id="pSound">Turn sound off</button></div>
+    <p class="sub s2" id="pKeys" hidden></p>
     <p class="sub s2" id="pPerf" hidden></p>
   </div>
 </div>

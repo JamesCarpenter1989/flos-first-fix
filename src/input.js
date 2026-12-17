@@ -10,7 +10,7 @@ export function createInput() {
   const coarse = matchMedia('(pointer: coarse)').matches;
   st.device = coarse ? 'touch' : 'keys';
   const use = d => { if (st.device !== d) { st.device = d; if (st.onDevice) st.onDevice(d); } };
-  addEventListener('pointerdown', e => use(e.pointerType === 'touch' ? 'touch' : 'keys'), true);
+  addEventListener('pointerdown', e => use(e.pointerType === 'touch' || e.pointerType === 'pen' ? 'touch' : 'keys'), true);
   addEventListener('keydown', e => { if (e.isTrusted !== false) use('keys'); }, true);
 
   addEventListener('keydown', e => {

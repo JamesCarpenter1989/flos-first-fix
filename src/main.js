@@ -18,7 +18,7 @@ if (LOGO) {
   if (t) t.parentNode.replaceChild(im, t);
 }
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
-addEventListener('pointerdown', e => { if (e.pointerType === 'touch') document.body.classList.add('touch'); }, true);
+// That is only the first guess: from then on the phone or the keyboard layout follows whichever is really being used (input.onDevice, below).
 
 let renderer;
 try {
@@ -437,6 +437,7 @@ function panel(kind) {
   $('pAlt').textContent = alt; $('pAlt').hidden = !alt;
   // the pause card says how smoothly this device is running the game, so it can be reported
   $('pPerf').hidden = kind !== 'pause';
+  cardKeys();
   $('pPerf').textContent = 'Running at ' + Math.round(1 / ft) + ' frames a second' + (prI ? ', with the picture at ' + Math.round(PR_STEPS[prI] * 100) + '% sharpness to keep it smooth' : '');
   drawHud(); mark(0);
   if (!document.body.classList.contains('touch')) $('pMain').focus();
@@ -467,14 +468,19 @@ function menuPad() {
 const CARD_WAIT = 600;
 // The controls in use have changed. With a pad: its words go on the help line, which shows again for a while, the on-screen stick and buttons hide, and the buttons on a card get their outline.
 const keysText = $('keys').textContent;
+// The pause card lists the keys (or the pad's buttons). On a phone the buttons are on screen already.
+function cardKeys() { const k = $('pKeys'); k.textContent = $('keys').textContent; k.hidden = panelKind !== 'pause' || input.device === 'touch'; }
 let padHelp = 0;
 input.onDevice = d => {
   const pad = d === 'pad';
   document.body.classList.toggle('pad', pad);
+  if (!pad) document.body.classList.toggle('touch', d === 'touch');   // a key or the mouse brings the key hints, a touch brings the thumb stick and buttons
   $('keys').textContent = pad ? words('Left stick or D-pad to move · {0} to jump, again in the air for a double jump · Hold {2} to grab a trapeze · {1} to spin · {3} to pause') : keysText;
   $('padTip').textContent = pad ? words('Gamepad ready · {0} to play') : '';
   $('padTip').hidden = !pad;
   if (pad) { $('keys').classList.remove('off'); clearTimeout(padHelp); padHelp = setTimeout(() => $('keys').classList.add('off'), running ? 9000 : 6e5); }
+  else if (d === 'keys') { $('keys').classList.remove('off'); clearTimeout(padHelp); padHelp = setTimeout(() => $('keys').classList.add('off'), 12000); }
+  cardKeys();
   mark(sel);
 };
 $('pMain').addEventListener('click', () => { S.play('click'); if (panelKind === 'pause') panel(); else restart(panelKind === 'over' ? G.cp : null); });
