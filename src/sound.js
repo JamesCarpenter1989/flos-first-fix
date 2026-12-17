@@ -9,7 +9,7 @@ export function createSound(given) {
   const last = {}, loops = {}, rnd = k => Math.random() * k;
   const GAP = { step: 0.08, nut: 0.025, clack: 0.1, land: 0.08 };   // the least time between two of the same sound (0.04 s if not listed)
   // The mix: how loud each sound is against the recipe below (1 if not listed), and the continuous ones. Set with the test's audit, which measures each one; nobody has listened to them yet.
-  const MASTER = 1, VOL = { step: 4.5, jump: 1.1, jump2: 1.3, spin: 3.4, nut: 1.2, washer: 1.5, gold: 1.8, smash: 1.65, grab: 1.6, squash: 1.25, letgo: 5, snap: 0.45, rattle: 2.8, drop: 2, shock: 1.15, sizzle: 1.4, fall: 1.4, chocks: 1.5, clack: 1.25, jam: 0.7, checkpoint: 1.7, over: 1.7, click: 1.6, chirp: 1.4 };
+  const MASTER = 1, VOL = { step: 4.5, jump: 1.1, jump2: 1.3, spin: 3.4, nut: 1.2, washer: 1.5, gold: 1.8, smash: 1.65, grab: 1.6, squash: 1.25, letgo: 5, snap: 1.2, rattle: 2.8, drop: 2, shock: 1.15, sizzle: 1.4, fall: 1.4, chocks: 1.5, clack: 1.25, jam: 0.7, checkpoint: 1.7, over: 1.7, click: 1.6, chirp: 1.4 };
   const LOOPS = ['rumble', 'hum', 'wind'];
   try { on = localStorage.getItem('flo.sound') !== '0'; } catch (e) { /* no storage here */ }
 
@@ -34,6 +34,7 @@ export function createSound(given) {
   // one voice: a source, through a filter if there is one, with a quick attack and a decay
   function voice(src, via, t, dur, vol, a, off) {
     const g = ctx.createGain();
+    g.gain.value = 0.0001;   // a volume control starts at full: without this, a sound booked for a moment from now lets its first instant through at full volume, which is a click (the test's audit caught it)
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * lvl), t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + a + dur);
     if (via) { src.connect(via); via.connect(g); } else src.connect(g);
     g.connect(out);
