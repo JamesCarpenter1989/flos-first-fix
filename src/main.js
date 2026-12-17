@@ -405,7 +405,7 @@ function drawHud() {
 let muteAt = 0;
 let toastTimer = 0;
 // {grab} and the like become the words for the controls in use: [touch, keyboard, gamepad]. A pad's own names for its buttons go in where the {0}, {1} and {2} are.
-const WORDS = { grab: ['Grab', 'G', '{2}'], spin: ['Spin', 'E', '{1}'], jump: ['Tap Jump', 'Press Space', 'Press {0}'], move: ['Left thumb', 'Arrow keys', 'Left stick'], down: ['Pull the stick down', 'Hold the down arrow', 'Pull the stick down'] };
+const WORDS = { grab: ['Grab', 'M', '{2}'], spin: ['Spin', 'N', '{1}'], jump: ['Tap Jump', 'Press Space', 'Press {0}'], move: ['Left thumb', 'Arrow keys', 'Left stick'], down: ['Pull the stick down', 'Hold the down arrow', 'Pull the stick down'] };
 // what the pad in use calls its buttons: [jump, spin, grab, pause], going by the name the pad gives itself. Anything unknown is taken to be lettered like an Xbox pad, as most are.
 const PADS = [[/playstation|dualsense|dualshock|sony|054c/i, ['Cross', 'Square', 'R1', 'Options']], [/xbox|xinput|045e/i, ['A', 'X', 'RB', 'Menu']], [/nintendo|joy-con|pro controller|057e/i, ['B', 'Y', 'R', '+']], [/./, ['A', 'X', 'RB', 'Start']]];
 const padNames = () => { const id = input.pad.id || 'pad'; return PADS.find(p => p[0].test(id))[1]; };
@@ -492,7 +492,7 @@ $('pSound').addEventListener('click', soundSwitch);
 soundLabel();
 $('bPause').addEventListener('click', e => { e.currentTarget.blur(); if (running && !G.paused) panel('pause'); });
 addEventListener('keydown', e => {
-  if (running && !e.repeat && e.code === 'KeyM') { soundSwitch(); if (!G.paused) toast(S.on ? 'Sound on' : 'Sound off', 1200); return; }
+  if (running && !e.repeat && e.code === 'KeyV') { soundSwitch(); if (!G.paused) toast(S.on ? 'Sound on' : 'Sound off', 1200); return; }   // V for sound: M is the grab key now (17 Dec 2026)
   if (!running || e.repeat || (e.code !== 'KeyP' && e.code !== 'Escape')) return;
   e.preventDefault();
   if (panelKind === 'pause') panel(); else if (!G.paused) panel('pause');

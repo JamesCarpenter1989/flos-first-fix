@@ -3,7 +3,7 @@ export function createInput() {
   const st = { x: 0, y: 0, jumpHeld: false, grab: false, enabled: false, sim: null, device: '', onDevice: null };
   const keys = new Set(), $ = id => document.getElementById(id);
   let sx = 0, sy = 0, qJump = false, qSpin = false, qRestart = false;
-  const GAME = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyX', 'KeyR', 'KeyG', 'KeyF', 'ShiftLeft', 'ShiftRight'];
+  const GAME = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyN', 'KeyM', 'KeyE', 'KeyX', 'KeyR', 'KeyG', 'KeyF', 'ShiftLeft', 'ShiftRight'];
   const has = (a, b) => keys.has(a) || keys.has(b) ? 1 : 0;
 
   // which controls are in use, 'touch', 'keys' or 'pad': the words on screen follow it, and the on-screen stick and buttons hide while a pad is in use
@@ -19,7 +19,7 @@ export function createInput() {
     if (e.repeat) return;
     keys.add(e.code);
     if (e.code === 'Space') qJump = true;
-    if (e.code === 'KeyE' || e.code === 'KeyX') qSpin = true;
+    if (e.code === 'KeyN' || e.code === 'KeyE' || e.code === 'KeyX') qSpin = true;   // N is the key shown on screen (James, 17 Dec 2026); E and X still work
     if (e.code === 'KeyR') qRestart = true;
   });
   addEventListener('keyup', e => keys.delete(e.code));
@@ -148,7 +148,7 @@ export function createInput() {
     const l = Math.hypot(x, y);
     if (l > 1) { x /= l; y /= l; }
     st.x = x; st.y = y; st.jumpHeld = thumb(p => p.jumped) || keys.has('Space') || pad.jump;
-    st.grab = thumb(p => p.on === 'bGrab') || has('KeyG', 'KeyF') + has('ShiftLeft', 'ShiftRight') > 0 || pad.grab;   // G is the key shown on screen: tapping Shift over and over sets off Sticky Keys on Windows
+    st.grab = thumb(p => p.on === 'bGrab') || has('KeyM', 'KeyG') + has('KeyF', 'ShiftLeft') + has('ShiftRight', 'ShiftRight') > 0 || pad.grab;   // M is the key shown on screen (James, 17 Dec 2026); G, F and Shift still work, but tapping Shift over and over sets off Sticky Keys on Windows
   };
   st.takeJump = () => { const v = qJump; qJump = false; return v; };
   st.takeSpin = () => { const v = qSpin; qSpin = false; return v; };
