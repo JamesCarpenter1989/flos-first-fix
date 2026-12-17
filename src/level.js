@@ -12,7 +12,9 @@ function rng(seed) {
   };
 }
 
-const mat = (color, o = {}) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...o });
+// A material made with a colour and nothing else is "plain": all the plain shapes in a chunk of scenery are drawn in one go by PLAIN, each with its own colour (see put()).
+const mat = (color, o) => { const m = new THREE.MeshLambertMaterial({ color, flatShading: true, ...o }); m.userData.plain = !o; return m; };
+const PLAIN = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
 const MAT = {
   slab: [mat(0x9a968a), mat(0x8a877c)], col: mat(0x5c5b53), steel: mat(0x9aa2a8), rust: mat(0x8a5a3a),
   moss: mat(0x4d7a3a), stripe: mat(0xc9a227), trunk: mat(0x4a3a2a), floor: mat(0x18281d), vine: mat(0x3f6b34),
@@ -30,23 +32,26 @@ const MAT = {
 const BOX = new THREE.BoxGeometry(1, 1, 1), ICO = new THREE.IcosahedronGeometry(1, 1);
 const CYL = new THREE.CylinderGeometry(0.6, 1, 1, 7), CONE = new THREE.ConeGeometry(1, 1, 5), WHEEL = new THREE.CylinderGeometry(0.5, 0.5, 1, 12);
 
-// Static scenery is collected here and drawn as one instanced mesh per shape and material.
-// Leaves and tree trunks are most of the triangles in the level, so those are split into chunks along the course, CHUNK metres each: flush() hands the chunks back, and only the ones near Flo are drawn.
-const CHUNK = 260, batches = new Map(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+// Static scenery is collected here and drawn as instanced meshes: one per shape for everything in a plain colour, and one per shape and material for the rest.
+// All of it is split into chunks along the course, CHUNK metres each (by where its middle is): flush() hands the chunks back, and only the ones that could be in view are drawn (see update()).
+// PAD = how far a thing in one chunk can reach into the next (the longest slab is 34 m). chunking is switched off for the far skyline, which is always drawn.
+const CHUNK = 60, PAD = 18, batches = new Map(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+let chunking = true;
 function put(geo, m, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) {
-  const ch = geo === ICO || geo === CYL ? Math.floor(-z / CHUNK) : null, k = geo.uuid + m.uuid + ch;
+  const ch = chunking ? Math.floor(-z / CHUNK) : 0, plain = m.userData.plain, k = geo.uuid + (plain ? '' : m.uuid) + ch;
   let b = batches.get(k);
-  if (!b) batches.set(k, b = { geo, m, a: [], ch });
+  if (!b) batches.set(k, b = { geo, m: plain ? PLAIN : m, a: [], c: [], ch });
   b.a.push(new THREE.Matrix4().compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz)), _s.set(sx, sy, sz)));
+  if (plain) b.c.push(m.color);
 }
 const box = (m, x, y, z, sx, sy, sz, rx, ry, rz) => put(BOX, m, x, y, z, sx, sy, sz, rx, ry, rz);
 function flush(parent) {
   const chunks = [];
   for (const b of batches.values()) {
     const im = new THREE.InstancedMesh(b.geo, b.m, b.a.length);
-    b.a.forEach((mm, i) => im.setMatrixAt(i, mm));
+    b.a.forEach((mm, i) => { im.setMatrixAt(i, mm); if (b.c.length) im.setColorAt(i, b.c[i]); });
     im.frustumCulled = false; parent.add(im);
-    if (b.ch !== null) { im.userData.z = -(b.ch + 0.5) * CHUNK; chunks.push(im); }
+    im.userData.z0 = -(b.ch + 1) * CHUNK - PAD; im.userData.z1 = -b.ch * CHUNK + PAD; chunks.push(im);   // the stretch of the course this chunk can be seen from
   }
   batches.clear();
   return chunks;
@@ -358,6 +363,7 @@ function ringGeo(sides, R, hole, depth) {
 export function buildLevel(scene, logo) {
   const r = rng(7), solids = [], pickups = [], trays = [], sparks = [], crates = [], tips = [], keep = [], g = new THREE.Group(), DEEP = -20, FALL_AFTER = 0.5;
   const logoTex = logoTexture(logo), doorTex = doorTexture();
+  let hear = () => {};   // the game's ear: hear(name, z) is called when something here should make a sound (set with level.listen)
   const CRATE = 1.1, ZAP_PER = 2.8, ZAP_ON = 1.2, ZAP_WARN = 0.6;   // crate size; hanging cables are live for ZAP_ON seconds in every ZAP_PER, after ZAP_WARN seconds of flicker
   scene.add(g);
   const pick = (x, y, z, kind = 0) => pickups.push({ x, y, z, kind, got: false, pop: 0, hid: false });   // kind 0 = hex nut, 1 = washer, 2 = the gold beam clamp
@@ -464,7 +470,8 @@ export function buildLevel(scene, logo) {
   // the tray run ends on a slab, where the canopy starts
   // This slab is a checkpoint (two orange posts mark it). Its arch is tall, so the banner sits above the camera's line of sight to the first trapeze.
   slab({ x: c.x, y: c.y, z: c.z, len: 16, w: 7 }, 1, true);
-  const z2 = c.z - 5, checkpoints = [{ z: c.z - 1, spawn: { x: c.x, y: c.y, z: c.z - 3 }, name: 'the trapeze canopy' }];
+  // starts = where sections 3, 4 and 5 begin. The first and the last are the checkpoints (after sections 2 and 4, as in the mockup); the middle one is only somewhere for the test to start from.
+  const z2 = c.z - 5, starts = [{ z: c.z - 1, spawn: { x: c.x, y: c.y, z: c.z - 3 }, name: 'the trapeze canopy' }];
   for (const sx of [-3.2, 3.2]) box(MAT.cp, c.x + sx, c.y + 0.5, c.z - 1, 0.25, 1, 0.25);
   arch(c.x, c.y, z2, 'Trapeze canopy', 6);
   c.z -= 16;
@@ -503,7 +510,7 @@ export function buildLevel(scene, logo) {
     if (a.s.washer) pick(...at(0.45, 0.5), 1);
   });
 
-  // section 4: it starts on the canopy's last platform, which is a checkpoint (two orange posts) with the arch and the first crate
+  // section 4: it starts on the canopy's last platform, with the arch and the first crate. No checkpoint here: the mockup has them after sections 2 and 4 only.
   // a ruined tower: a slab on a block that goes down into the jungle, with empty windows, vines and bent rebar
   function tower(s, i) {
     const zc = s.z - s.len / 2, h = s.y - 0.8 - DEEP;
@@ -515,8 +522,7 @@ export function buildLevel(scene, logo) {
     blob(s.x + (r() < 0.5 ? -1 : 1) * (s.w / 2 + 0.3), s.y - 1.2, zc, 1 + r() * 0.6);
   }
   const z3 = c.z + 9;   // the arch is tall and well before the crate, so its banner is not in the way of either
-  checkpoints.push({ z: c.z + 13, spawn: { x: c.x, y: c.y, z: c.z + 11 }, name: 'the basket bridges' });
-  for (const sx of [-3.2, 3.2]) box(MAT.cp, c.x + sx, c.y + 0.5, c.z + 13, 0.25, 1, 0.25);
+  starts.push({ z: c.z + 13, spawn: { x: c.x, y: c.y, z: c.z + 11 }, name: 'the basket bridges' });
   arch(c.x, c.y, z3, 'Basket bridges', 6);
   crate(c.x, c.y, c.z + 2.5, 2);
   c.b = 0;
@@ -549,7 +555,8 @@ export function buildLevel(scene, logo) {
 
   // section 5: the drum chase. It starts on the last tower, which is a checkpoint (two orange posts). Its arch is taller still, so the drum on its gantry shows under the banner.
   const T5 = last.maxZ, z4 = T5 - 5, gx = c.x, gy = c.y + 3.7, gz = c.z + 1.5;
-  checkpoints.push({ z: T5 - 1, spawn: { x: c.x, y: c.y, z: T5 - 3 }, name: 'the drum chase' });
+  starts.push({ z: T5 - 1, spawn: { x: c.x, y: c.y, z: T5 - 3 }, name: 'the drum chase' });
+  const checkpoints = [starts[0], starts[2]];
   for (const sx of [-3.2, 3.2]) box(MAT.cp, c.x + sx, c.y + 0.5, T5 - 1, 0.25, 1, 0.25);
   arch(c.x, c.y, z4, 'Drum chase', 7);
   // the gantry at the far end of the tower: the drum sits on top of it, held by two timber chocks, until Flo is past
@@ -608,7 +615,8 @@ export function buildLevel(scene, logo) {
   const moving = trays.filter(t => t.rock || t.rust), span = 65 - c.z;   // scenery runs from z = 25 to 40 m past the last slab
 
   // jungle floor far below, with a carpet of treetops
-  box(MAT.floor, 0, DEEP - 0.5, 25 - span / 2, 600, 1, span + 400);
+  const floor = new THREE.Mesh(BOX, MAT.floor);   // far too big for a chunk: a mesh of its own, always drawn
+  floor.position.set(0, DEEP - 0.5, 25 - span / 2); floor.scale.set(600, 1, span + 400); floor.frustumCulled = false; g.add(floor);
   const clear = (x, z) => !keep.some(k => x > k[0] && x < k[1] && z > k[2] && z < k[3]);
   for (let i = 0; i < span * 0.47; i++) { const x = (r() - 0.5) * 80, y = DEEP + r() * 7, z = 25 - r() * span; blob(x, z < T5 - 16 && Math.abs(x) < 12 ? y - 5 : y, z, 3.5 + r() * 4); }
 
@@ -635,9 +643,9 @@ export function buildLevel(scene, logo) {
 
   // far skyline and sun: these follow Flo so they always sit on the horizon
   const far = new THREE.Group();
-  scene.add(far);
+  scene.add(far); chunking = false;
   for (let i = 0; i < 24; i++) { const h = 20 + r() * 60, w = 10 + r() * 14; box(MAT.haze, -170 + (i % 12) * 31 + r() * 12, DEEP + h / 2, (i < 12 ? -1 : 1) * (235 + r() * 20), w, h, 10); }   // ahead, and behind for the chase
-  flush(far);
+  flush(far); chunking = true;
   const sun = new THREE.Mesh(new THREE.CircleGeometry(15, 32), MAT.sun);
   sun.position.set(46, 44, -275); far.add(sun);
 
@@ -677,7 +685,7 @@ export function buildLevel(scene, logo) {
   glow.matrixAutoUpdate = false; glow.frustumCulled = false; glow.visible = false; scene.add(glow);
 
   // sparking cables: three glow boxes each (a bar of light and its two glowing tips, or a sheet of light and two arcs that jump about). Crates: one instanced mesh. Bits: a pool of small boxes for sparks and flying planks.
-  const zd = new THREE.Object3D(), NB = 260, bits = Array.from({ length: NB }, () => ({ life: 0 }));
+  const zd = new THREE.Object3D(), NB = 360, bits = Array.from({ length: NB }, () => ({ life: 0, shown: true }));
   // the last five glow boxes are the flare and the bolts around Flo when a cable gets him
   const zaps = new THREE.InstancedMesh(BOX, MAT.zap, sparks.length * 3 + 5), bitMesh = new THREE.InstancedMesh(BOX, MAT.bit, NB);
   const post = [-0.5, 0.5].flatMap(x => [-0.5, 0.5].map(z => [x, 0.55, z, 0.14, 1.1, 0.14, 0x6e4a26]));
@@ -685,7 +693,7 @@ export function buildLevel(scene, logo) {
   const crateMesh = new THREE.InstancedMesh(crateGeo, MAT.tray, crates.length);
   for (const im of [zaps, bitMesh, crateMesh]) { im.frustumCulled = false; scene.add(im); }
   for (let i = 0; i < NB; i++) bitMesh.setColorAt(i, tc.set(0xffffff));
-  let nb = 0;
+  let nb = 0, fresh = true;   // fresh = everything that moves is to be placed on the next frame, wherever it is
   function emit(x, y, z, vx, vy, vz, life, sx, sy, hex, g = 16) {   // g = how hard it falls (smoke rises)
     nb = (nb + 1) % NB;
     Object.assign(bits[nb], { x, y, z, vx, vy, vz, life, sx, sy, g });
@@ -696,11 +704,13 @@ export function buildLevel(scene, logo) {
   // The runaway drum. state: 'wait' = chocked on its gantry, 'drop' = falling off it, 'roll' = after Flo, 'stuck' = jammed under the barrier.
   // x, z = where it is; y = its underside; v = its speed down the road; rot = how far it has turned; shake = time left of the thump that the camera shows; free = it has flattened him and is running away down the road.
   // roadAt(z) = [centre, height, on a real piece] of the road at z, bridged straight across the gaps: the drum flies over those.
+  // (the answer is always the same array, filled in afresh: it is asked for every frame)
+  const RA = [0, 0, true], ra = (x, y, on) => { RA[0] = x; RA[1] = y; RA[2] = on; return RA; };
   const roadAt = z => {
     for (let i = 0; i < chaseRoad.length; i++) {
       const a = chaseRoad[i], b = chaseRoad[i + 1];
-      if (z >= a.minZ || !b) { const zz = Math.max(a.minZ, Math.min(a.maxZ, z)), x = a.cxAt(zz); return [x, a.topAt(x, zz), true]; }
-      if (z > b.maxZ) { const f = (a.minZ - z) / (a.minZ - b.maxZ), x0 = a.cxAt(a.minZ), x1 = b.cxAt(b.maxZ), y0 = a.topAt(x0, a.minZ); return [x0 + (x1 - x0) * f, y0 + (b.topAt(x1, b.maxZ) - y0) * f, false]; }
+      if (z >= a.minZ || !b) { const zz = Math.max(a.minZ, Math.min(a.maxZ, z)), x = a.cxAt(zz); return ra(x, a.topAt(x, zz), true); }
+      if (z > b.maxZ) { const f = (a.minZ - z) / (a.minZ - b.maxZ), x0 = a.cxAt(a.minZ), x1 = b.cxAt(b.maxZ), y0 = a.topAt(x0, a.minZ); return ra(x0 + (x1 - x0) * f, y0 + (b.topAt(x1, b.maxZ) - y0) * f, false); }
     }
   };
   const drumMesh = new THREE.Mesh(drumGeo(), MAT.tray), drumShadow = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 2.4), MAT.dark);
@@ -724,7 +734,7 @@ export function buildLevel(scene, logo) {
       if (d.state === 'drop') {
         d.vy -= 26 * dt; d.y += d.vy * dt; d.z -= d.v * dt; d.rot -= d.v * dt / DRUM_R;
         const [x, y] = roadAt(d.z);
-        if (d.y <= y) { Object.assign(d, { state: 'roll', x, y, shake: 0.4 }); dust(16, x, y, d.z); }
+        if (d.y <= y) { Object.assign(d, { state: 'roll', x, y, shake: 0.4 }); dust(16, x, y, d.z); hear('thump', d.z); }
       } else if (d.state === 'roll') {
         const want = d.free ? DRUM_MAX : Math.max(DRUM_MIN, Math.min(DRUM_MAX, DRUM_V + (d.z - pz - DRUM_GAP) * 0.35)), acc = (d.free ? 9 : 4) * dt;
         d.v += Math.max(-acc, Math.min(acc, want - d.v)); d.z -= d.v * dt; d.rot -= d.v * dt / DRUM_R;
@@ -733,17 +743,38 @@ export function buildLevel(scene, logo) {
         // any crate he left standing goes to splinters; the nuts inside stay where they were, for another go
         for (const s of crates) if (s.chase && !s.gone && d.z - 1.3 < s.cz) {
           s.gone = true; for (const p of s.picks) if (!p.got) p.box = null;
+          hear('smash', s.cz);
           for (let k = 0; k < 10; k++) emit(s.cx + rnd(0.8), s.base + 0.2 + Math.random() * 0.8, s.cz + rnd(0.8), rnd(8), 2 + Math.random() * 5, -2 - Math.random() * 6, 0.8, 0.5, 0.1, k % 2 ? 0x9a6b3a : 0x6e4a26);
         }
-        if (d.z <= d.stopZ) { Object.assign(d, { state: 'stuck', z: d.stopZ, v: 0, shake: 0.5 }); dust(22, d.x, y, d.z - 1); }
+        if (d.z <= d.stopZ) { Object.assign(d, { state: 'stuck', z: d.stopZ, v: 0, shake: 0.5 }); dust(22, d.x, y, d.z - 1); hear('jam', d.z); }
         else if (on && d.v > 2 && Math.abs(pz - d.z) < 45 && Math.random() < dt * 14) emit(d.x + rnd(3.2), y + 0.1, d.z + 0.6, rnd(1.5), 0.6 + Math.random() * 1.5, 1 + Math.random() * 2, 0.5, 0.18, 0.18, 0x8a877c, 5);
       }
     },
   };
   drum.reset();
 
+  const CONFETTI = [0xED721A, 0x024892, 0xC0D1E4, 0xffffff, 0x005CA9];
   return {
-    solids, pickups, traps, tips, checkpoints, sparks, crates, drum, lit: null, shock: null, smoke: null, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
+    solids, pickups, traps, tips, checkpoints, starts, sparks, crates, drum, lit: null, shock: null, smoke: null, count, spawn: { x: 0, y: 0, z: 2 }, finish, total: 5,
+    listen(f) { hear = f; },
+    // Small effects, all from the pool of bits.
+    // puff = dust kicked up from under his feet: n bits, v = how hard, hex = their colour if not dust
+    puff(x, y, z, n, v = 1, hex) {
+      for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, s = (1.2 + Math.random() * 1.6) * v; emit(x + Math.cos(a) * 0.25, y + 0.06, z + Math.sin(a) * 0.25, Math.cos(a) * s, 0.5 + Math.random() * 0.9, Math.sin(a) * s, 0.28 + Math.random() * 0.2, 0.13, 0.13, hex || (i % 2 ? 0xb9b39c : 0x8a877c), 3); }
+    },
+    // a pick-up taken: bright specks fly off it (a shower of them for the gold clamp)
+    sparkle(p) {
+      const n = p.kind === 2 ? 24 : 5, hex = [0xffffff, 0xc0d1e4, 0xffe27a][p.kind];
+      for (let i = 0; i < n; i++) emit(p.x, p.y, p.z, rnd(4), 1 + Math.random() * 3, rnd(4), 0.3 + Math.random() * 0.25, 0.07, 0.07, i % 3 ? hex : 0xffffff, 9);
+    },
+    // a checkpoint reached: its two posts throw up orange sparks
+    cheer(c) {
+      for (const sx of [-3.2, 3.2]) for (let i = 0; i < 10; i++) emit(c.spawn.x + sx + rnd(0.3), c.spawn.y + 1, c.z, rnd(1.6), 3 + Math.random() * 3.5, rnd(1.6), 0.6 + Math.random() * 0.4, 0.09, 0.09, i % 3 ? 0xED721A : 0xffffff, 7);
+    },
+    // the finish: confetti in the Armaflo colours comes down round him
+    confetti(x, y, z, n) {
+      for (let i = 0; i < n; i++) emit(x + rnd(8), y + 3.2 + Math.random() * 2.2, z + rnd(6), rnd(1.5), -0.4 - Math.random(), rnd(1.5), 1.5 + Math.random() * 0.8, 0.17, 0.1, CONFETTI[Math.random() * CONFETTI.length | 0], 2.4);
+    },
     sections: [
       { name: 'Depot gate', z0: 2, z1 },
       { name: 'Tray run', z0: z1, z1: z2, hint: 'Steer against the tilt. Rusty tray drops away.' },
@@ -757,6 +788,7 @@ export function buildLevel(scene, logo) {
       s.gone = true;
       s.picks.forEach((p, k) => { p.got = true; p.pop = -0.5 - 0.3 * k; got[p.kind]++; });
       for (let k = 0; k < 12; k++) emit(s.cx + rnd(0.8), s.base + 0.2 + Math.random() * 0.8, s.cz + rnd(0.8), rnd(8), 2 + Math.random() * 5, rnd(8), 0.8, 0.5, 0.1, k % 2 ? 0x9a6b3a : 0x6e4a26);
+      this.puff(s.cx, s.base + 0.3, s.cz, 7, 1.3);
       return got;
     },
     // game time: rocking trays rock, rusty ones count down and fall, trapezes swing, cables spark. pz = where Flo is: only the cables near him throw sparks.
@@ -775,12 +807,21 @@ export function buildLevel(scene, logo) {
       if (sh) for (let k = 0; k < 3; k++) emit(sh.x, sh.y + 0.5 + Math.random() * 1.2, sh.z, rnd(11), 2 + rnd(11), rnd(11), 0.25 + Math.random() * 0.35, 0.09, 0.09, k ? 0xfff0a0 : 0xffffff);
       if (sm && Math.random() < dt * 40) emit(sm.x + rnd(0.5), sm.y + 1.2 + Math.random() * 0.7, sm.z + rnd(0.5), rnd(0.6), 0.8 + Math.random(), rnd(0.6), 0.7, 0.22, 0.22, 0x3a3a3a, -2);
       for (const b of bits) if (b.life > 0) { b.life -= dt; b.vy -= b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; }
-      for (const s of traps) s.step(dt);
+      for (const s of traps) {
+        const was = s.snapped;
+        s.step(dt);
+        if (s.snapped && !was) { hear('snap', s.pz); for (let k = 0; k < 9; k++) emit(s.px + 0.75 + rnd(0.2), s.py - 0.7 + rnd(0.3), s.pz, rnd(3), Math.random() * 2.5, rnd(3), 0.55, 0.07, 0.07, RUST[k % 2]); }
+        else if (s.touch >= 0 && !s.snapped && Math.random() < dt * 16) emit(s.px + rnd(2), s.by - 0.1, s.bz, rnd(0.6), -0.3, rnd(0.6), 0.5, 0.06, 0.06, RUST[0]);
+      }
       for (const s of moving) {
         if (s.rock) s.rb = s.rock * Math.sin(t * 1.5);
         else if (s.touch >= 0) {
           s.touch += dt;
-          if (s.touch > FALL_AFTER) { s.gone = true; s.fallV += 26 * dt; s.drop -= s.fallV * dt; }
+          const fz = s.maxZ - Math.random() * s.len, fx = s.cxAt(fz) + rnd(s.hw * 2);
+          if (s.touch > FALL_AFTER) {
+            if (!s.gone) { hear('drop', s.maxZ); for (let k = 0; k < 6; k++) emit(s.cxAt(fz) + rnd(s.hw * 2), s.topAt(fx, fz), s.maxZ - Math.random() * s.len, rnd(2), 1 + Math.random() * 1.5, rnd(2), 0.45, 0.1, 0.1, RUST[k % 2], 6); }
+            s.gone = true; s.fallV += 26 * dt; s.drop -= s.fallV * dt;
+          } else if (Math.random() < dt * 40) emit(fx, s.topAt(fx, fz) - 0.15, fz, rnd(0.8), -0.4, rnd(0.8), 0.5, 0.07, 0.07, RUST[0]);
         }
       }
     },
@@ -793,18 +834,21 @@ export function buildLevel(scene, logo) {
     reset(all) {
       for (const s of moving) { s.touch = -1; s.gone = false; s.drop = s.fallV = 0; }
       for (const s of traps) s.reset();
-      if (all) { for (const p of pickups) { p.got = p.hid = false; p.pop = 0; if (p.home) p.box = p.home; } for (const p of tips) p.on = false; for (const s of crates) s.gone = false; drum.reset(); }
+      if (all) { for (const p of pickups) { p.got = p.hid = false; p.pop = 0; if (p.home) p.box = p.home; } for (const p of tips) p.on = false; for (const s of crates) s.gone = false; drum.reset(); fresh = true; }
     },
-    // drawing
-    update(t, pz, dt) {
+    // Drawing. view = which way the camera faces: -1 down the course, 1 back up it (the chase), 0 while it swings round.
+    update(t, pz, dt, view = 0) {
+      // Nothing shows through the haze beyond about 170 m and nothing behind the camera shows at all, so only the stretch from just behind it (it sits up to 12.5 m from Flo) to AHEAD is drawn.
+      // Pick-ups and trapezes outside that stretch are left as they were (all = the first frame, or the first after a restart: everything is placed once).
+      const AHEAD = 200, BEHIND = 16, lo = view > 0 ? pz - BEHIND : pz - AHEAD, hi = view < 0 ? pz + BEHIND : pz + AHEAD, all = fresh;
+      fresh = false;
       far.position.z = pz; flies.position.y = Math.sin(t * 0.7) * 0.35;
       // the drum rattles on its gantry as he comes near
       const d = drum, at = roadAt(d.z);
       drumMesh.position.set(d.x, d.y + DRUM_R, d.z); drumMesh.rotation.set(d.rot, 0, d.state === 'wait' && Math.abs(pz - d.z) < 18 ? Math.sin(t * 47) * 0.012 : 0);
       drumShadow.visible = d.state !== 'wait' && at[2]; drumShadow.position.set(d.x, at[1] + 0.05, d.z);
-      // nothing shows through the haze beyond about 170 m, and in the chase the camera faces the whole course: far tray and far chunks of jungle are left out
-      for (const s of trays) s.mesh.visible = Math.abs(pz - s.minZ - s.len / 2) < s.len / 2 + 170;
-      for (const m of chunks) m.visible = Math.abs(pz - m.userData.z) < CHUNK / 2 + 190;
+      for (const s of trays) s.mesh.visible = s.maxZ >= lo && s.minZ <= hi;
+      for (const m of chunks) m.visible = m.userData.z1 >= lo && m.userData.z0 <= hi;
       for (const s of moving) {
         s.mesh.visible = s.mesh.visible && s.drop > -45;
         let b = 0, dy = s.drop;
@@ -815,6 +859,7 @@ export function buildLevel(scene, logo) {
         shear(s.mesh, b, s.x0, dy);
       }
       traps.forEach((s, i) => {
+        if (!all && (s.pz < lo || s.pz > hi)) return;
         // a rusty one rattles once he has grabbed it; when its right rod snaps the bar swings down on the left one
         const shake = s.touch >= 0 && !s.snapped ? Math.sin(t * 70) * (0.015 + 0.04 * s.touch / SNAP_AFTER) : 0, cut = s.snapped ? 0.7 : 0;
         piv.position.set(s.px, s.py, s.pz); piv.rotation.set(s.th, 0, shake);
@@ -830,6 +875,7 @@ export function buildLevel(scene, logo) {
       glow.visible = !!this.lit; MAT.glow.opacity = 0.65 + 0.3 * Math.sin(t * 12);
       rods.instanceMatrix.needsUpdate = bars.instanceMatrix.needsUpdate = true;
       for (const p of pickups) {
+        if (!all && (p.z < lo || p.z > hi)) continue;
         let k = 1, y = p.y + Math.sin(t * 2.4 + p.z) * 0.07;
         if (p.got) {
           if (p.hid) continue;
@@ -860,12 +906,17 @@ export function buildLevel(scene, logo) {
         zd.updateMatrix(); zaps.setMatrixAt(sparks.length * 3 + j, zd.matrix); zaps.setColorAt(sparks.length * 3 + j, j ? tc.setRGB(1, 1, 1) : tc.setRGB(0.1, 0.22, 0.5));
       }
       zaps.instanceMatrix.needsUpdate = true; if (zaps.instanceColor) zaps.instanceColor.needsUpdate = true;
-      bits.forEach((b, i) => {
-        const k = b.life > 0 ? Math.min(1, b.life * 5) : 0;
+      // bits: only the ones in the air are moved; one that has just died is shrunk to nothing once and then left alone
+      let moved = false;
+      for (let i = 0; i < NB; i++) {
+        const b = bits[i], live = b.life > 0;
+        if (!live && !b.shown) continue;
+        const k = live ? Math.min(1, b.life * 5) : 0;
+        b.shown = live; moved = true;
         zd.position.set(b.x || 0, b.y || 0, b.z || 0); zd.rotation.set(b.life * 9, b.life * 7, 0); zd.scale.set(k * b.sx || 1e-4, k * b.sy || 1e-4, k * b.sy || 1e-4); zd.updateMatrix();
         bitMesh.setMatrixAt(i, zd.matrix);
-      });
-      bitMesh.instanceMatrix.needsUpdate = true;
+      }
+      if (moved) bitMesh.instanceMatrix.needsUpdate = true;
       crates.forEach((s, i) => { zd.position.set(s.cx, s.base, s.cz); zd.rotation.set(0, 0, 0); zd.scale.setScalar(s.gone ? 1e-4 : 1); zd.updateMatrix(); crateMesh.setMatrixAt(i, zd.matrix); });
       crateMesh.instanceMatrix.needsUpdate = true;
     },

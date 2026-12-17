@@ -1,4 +1,4 @@
-"""Headless check: a bot plays the level, frames are captured into one contact sheet, then trapezes, bridges, the drum chase, the gold clamp, checkpoints, lives and game over are checked."""
+"""Headless check: a bot plays the level, frames are captured into one contact sheet, then trapezes, bridges, the drum chase, the gold clamp, checkpoints, lives, game over, the sounds and the frame-rate watch are checked."""
 import json, os, threading, http.server, socketserver
 from playwright.sync_api import sync_playwright
 from PIL import Image
@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BOT = r"""
 (() => { const F = window.__flo, S = F.solids.filter(s => !s.crate && !s.side), TR = F.level.traps, CR = F.level.crates, SP = F.level.sparks, D = F.level.drum, P = F.P, G = F.G; let cur = 0, wait = 0, seen = 0, down = false, jt = -1, tap = 0, tapped = false, over = false, rt = 0, ls = 0;
   window.__late = 0; window.__je = 0.55; window.__nospin = false; window.__near = 99; window.__D = D; window.__secs = [];
-  window.__BC = CR.filter(b => !b.chase && b.cz < F.level.checkpoints[1].spawn.z); window.__CC = CR.filter(b => b.chase);   // the crates on the bridges, and in the chase
+  window.__BC = CR.filter(b => !b.chase && b.cz < F.level.starts[1].spawn.z); window.__CC = CR.filter(b => b.chase);   // the crates on the bridges, and in the chase
   window.__jd = 1.7; window.__tapj = false; window.__CR = CR; window.__SP = SP; const cl = (v, a, b) => Math.max(a, Math.min(b, v));
   window.__T = TR; window.__rel = 0.55; window.__mode = 'hold'; window.__wait = 9; window.__stick = 1; window.__cur = () => cur;
   window.__bot = () => {
@@ -64,14 +64,14 @@ BOT = r"""
   window.__st = () => ({ cur, z: +P.z.toFixed(1), deaths: P.deaths, won: P.won, nuts: G.nuts, washers: G.washers, lives: G.lives, time: +G.time.toFixed(1), sec: G.sec, paused: G.paused,
     panel: document.getElementById('panel').hidden ? '' : document.getElementById('pTitle').textContent + ' | ' + document.getElementById('pText').textContent });
   // stand Flo in sparking cable k: when it is live, and for a hanging one also when it is dark. Each answer is how many lives that cost (1 then 0).
-  window.__zap = k => { const s = SP[k], out = [s.kind]; for (const live of s.kind ? [true, false] : [true]) { F.restart({ i: 1, got: '' });
+  window.__zap = k => { const s = SP[k], out = [s.kind]; for (const live of s.kind ? [true, false] : [true]) { F.restart({ i: 1, got: '', test: 1 });
     for (let n = 0; n < 400 && (s.live !== live || s.warn); n++) F.sim(1); const d = P.deaths; P.x = s.x; P.z = s.z; P.y = s.y + 0.02; P.vx = P.vy = P.vz = 0; F.sim(3); out.push(P.deaths - d); } return out; };
   // the whole shock: the stages it goes through, that the current holds him still, and where and how he comes back
-  window.__shock = () => { const s = SP[0]; F.restart({ i: 1, got: '' }); F.sim(5); P.x = s.x; P.z = s.z; P.y = s.y + 0.02; const seen = []; let moved = 0;
+  window.__shock = () => { const s = SP[0]; F.restart({ i: 1, got: '', test: 1 }); F.sim(5); P.x = s.x; P.z = s.z; P.y = s.y + 0.02; const seen = []; let moved = 0;
     for (let i = 0; i < 110; i++) { F.sim(1, () => ({ y: 1, x: 1 })); if (!seen.includes(P.shock)) seen.push(P.shock); if (P.shock === 2) moved = Math.max(moved, Math.hypot(P.z - s.z, P.x - s.x)); }
     return { stages: seen, moved_while_held: +moved.toFixed(2), lives: G.lives, back_at: +P.z.toFixed(1), fade: document.getElementById('fade').className }; };
   // run at the first crate without spinning (it should stop him), then spin
-  window.__crate = () => { F.restart({ i: 1, got: '' }); const b = window.__BC[0]; F.sim(150, () => ({ y: 1 })); const stuck = [+(P.z - b.cz).toFixed(2), b.gone, G.nuts];
+  window.__crate = () => { F.restart({ i: 1, got: '', test: 1 }); const b = window.__BC[0]; F.sim(150, () => ({ y: 1 })); const stuck = [+(P.z - b.cz).toFixed(2), b.gone, G.nuts];
     F.sim(1, () => ({ y: 1, spin: true })); F.sim(60, () => ({ y: 1 })); return { stopped_at: stuck, after_spin: [b.gone, G.nuts, +(P.z - b.cz).toFixed(1)] }; };
   // put Flo's hands on trapeze k of the rusty or the plain ones and hold Grab for n frames, pushing the stick by y
   window.__hang = (rust, k, n, y) => { const t = TR.filter(t => t.rust === rust)[k]; if (!P.hang) { P.x = t.px; P.z = t.pz + 0.3; P.y = t.by - 2.05; P.vx = P.vy = P.vz = 0; P.grounded = false; }
@@ -83,7 +83,7 @@ BOT = r"""
     return { tip, stopped_at: [+(P.z - b.cz).toFixed(2), b.gone], lives: G.lives }; };
   // the drum: do nothing once it has come down and it must flatten him, and he comes back at the start of the drum chase (its checkpoint) with the drum back on its gantry.
   // Then run part-way down the road jumping the crates, so the drum smashes them, and stop: flattened again, back at the start again, and the crates are back with their nuts inside. Then on to the van.
-  window.__squash = () => { F.restart({ i: 2, got: '' }); const out = {}; window.__until(() => G.rev, 900); F.sim(340);
+  window.__squash = () => { F.restart({ i: 2, got: '', test: 1 }); const out = {}; window.__until(() => G.rev, 900); F.sim(340);
     const CC = window.__CC, loose = () => F.level.pickups.filter(p => p.home && p.home.chase && !p.got && !p.box).length, nuts0 = G.nuts;
     out.first = { lives: G.lives, rev: G.rev, drum: D.state, z: +P.z.toFixed(1), start: D.spawn.z };
     window.__nospin = true; window.__until(() => window.__u('road', 2) > 0.5, 2500); window.__nospin = false;
@@ -91,12 +91,12 @@ BOT = r"""
     out.second = { lives: G.lives, flat, rev: G.rev, drum: D.state, z: [+z0.toFixed(1), +P.z.toFixed(1)], crates_smashed_then_back: [smashed, CC.filter(b => b.gone).length], nuts_out_then_back_in: [out_of_crates, loose()], kept_nuts: [had - nuts0, G.nuts - nuts0] };
     window.__until(() => G.paused, 4000); out.end = window.__st().panel.slice(0, 16) + ', lives ' + G.lives; return out; };
   // caught by the drum, a few frames on: for the picture
-  window.__flat = () => { F.restart({ i: 2, got: '' }); window.__until(() => G.rev, 900); for (let i = 0; i < 400 && !P.flat; i++) F.sim(1); F.sim(8); return P.flat; };
+  window.__flat = () => { F.restart({ i: 2, got: '', test: 1 }); window.__until(() => G.rev, 900); for (let i = 0; i < 400 && !P.flat; i++) F.sim(1); F.sim(8); return P.flat; };
   // a fall in the chase: a life, and he is back at the start of the chase with the drum on its gantry, the same as when the drum catches him
-  window.__cfall = () => { F.restart({ i: 2, got: '' }); window.__until(() => window.__u('road', 3) > 0.3, 2500); const l = G.lives, z0 = P.z; window.__drop();
+  window.__cfall = () => { F.restart({ i: 2, got: '', test: 1 }); window.__until(() => window.__u('road', 3) > 0.3, 2500); const l = G.lives, z0 = P.z; window.__drop();
     return { lost: l - G.lives, rev: G.rev, drum: D.state, z: [+z0.toFixed(1), +P.z.toFixed(1)], start: D.spawn.z }; };
   // the gold clamp: the wall on the tower's edge stops him, the doorway lets him out along the plank to the ledge, and he can walk back
-  window.__clamp = () => { F.restart({ i: 1, got: '' }); const side = F.solids.filter(s => s.side), plank = side[2], ledge = side[3], tw = S.find(s => !s.oneWay && s.maxZ >= plank.maxZ && s.minZ <= plank.minZ), out = {};
+  window.__clamp = () => { F.restart({ i: 1, got: '', test: 1 }); const side = F.solids.filter(s => s.side), plank = side[2], ledge = side[3], tw = S.find(s => !s.oneWay && s.maxZ >= plank.maxZ && s.minZ <= plank.minZ), out = {};
     P.x = tw.cx; P.z = tw.maxZ - 1; P.y = tw.top; F.sim(90, () => ({ x: -1 })); out.wall_stops_him = [+(P.x - (tw.cx - tw.hw)).toFixed(2), G.lives];
     P.x = tw.cx; P.z = (plank.maxZ + plank.minZ) / 2; P.vx = 0; for (let i = 0; i < 200 && !G.clamp; i++) F.sim(1, () => ({ x: -1 })); F.sim(25);
     out.found = [G.clamp, P.ground === ledge, G.lives, document.getElementById('toast').textContent]; F.shot(); out.hud = !document.getElementById('hGold').hidden; window.__tw = tw; return out; };
@@ -105,16 +105,16 @@ BOT = r"""
   window.__stand = (set, k, u, n) => { const s = SET[set][k], z = s.maxZ - u * s.len, x = s.cxAt(z); P.x = x; P.z = z; P.y = s.topAt(x, z) + 0.05; P.vx = P.vy = P.vz = 0; F.sim(n); return [G.lives, P.deaths, G.paused]; };
 })()
 """
-SHOTS = [('gate', '__flo.P.z < 1.5'), ('crate1', '__flo.P.z < __CR[0].cz + 4.5'), ('row', '__flo.P.z < __CR[1].cz + 4.5'), ('wall', '__cur() === 4 && __flo.P.jumps === 2'),
-         ('rust', '__u("tray", 5) > 0.75'), ('gap', '__cur() === __long && __flo.P.jumps === 2 && __flo.P.vy < 3'),
+SHOTS = [('gate', '__flo.P.z < 1.5'), ('crate1', '__flo.P.z < __CR[0].cz + 4.5'), ('spin', '__flo.P.spin > 0.4'), ('row', '__flo.P.z < __CR[1].cz + 4.5'), ('wall', '__cur() === 4 && __flo.P.jumps === 2'),
+         ('rust', '__u("tray", 5) > 0.75'), ('gap', '__cur() === __long && __flo.P.jumps === 2 && __flo.P.vy < 3'), ('cheer', '__flo.G.cp && __flo.P.z < __flo.level.checkpoints[0].z - 1.6'),
          ('entry', '__flo.G.sec === 2 && __flo.P.z < __T[0].pz + 13'), ('cue', '__flo.P.reach'), ('grab', '__flo.P.hang === __T[0] && __T[0].th > 0.3'),
          ('fly', '__flo.P.lock === __T[3] && !__flo.P.hang && __flo.P.lockT < 0.25'), ('rusty', '__flo.P.hang === __T[6]'), ('chain', '__flo.P.hang === __T[15] && __T[15].th > 0.3'),
          ('crate', '__flo.G.sec === 3 && __flo.P.z < __BC[0].cz + 5'), ('basket', '__u("basket", 0) > 0.3'), ('low', '__u("basket", 1) > 0.34'), ('zap', '__u("basket", 2) > 0.22 && __SP[1].live'), ('crates', '__flo.P.z < __BC[1].cz + 4'),
          ('broken', '__u("basket", 3) > 0.5'), ('sway', '__u("basket", 6) > 0.3'), ('last', '__u("basket", 7) > 0.4'),
-         ('arch5', '__flo.G.cp && __flo.G.cp.i === 2'), ('gantry', '__flo.P.z < __D.z + 6'), ('drop', '__D.state === "drop" && __D.vy < -4'), ('roll', '__D.state === "roll" && __D.v > 6'),
+         ('arch5', '__flo.G.cp && __flo.G.cp.i === 1'), ('gantry', '__flo.P.z < __D.z + 6'), ('drop', '__D.state === "drop" && __D.vy < -4'), ('roll', '__D.state === "roll" && __D.v > 6'),
          ('cgap', '__cur() === __road && !__flo.P.grounded && __flo.P.vy < 2'), ('ccrate', '__flo.P.z < __CC[0].cz + 5'), ('crow', '__flo.P.z < __CC[1].cz + 6'), ('steps', '__u("road", 5) > 0.2'),
          ('pair', '__flo.P.z < __CC[4].cz + 6'), ('stuck', '__D.state === "stuck"'), ('van', '__flo.P.won > 0 && __flo.P.won < 0.9'), ('win', '__flo.G.paused')]
-NEW = SHOTS[:4] + SHOTS[20:] + [('clamp', ''), ('flat', '')]   # the stage 5 shots, which also go on a sheet of their own
+NEW = ['spin', 'cheer', 'grab', 'rusty', 'roll', 'van']   # shots with the stage 6 effects in them, which also go on a sheet of their own at full size
 W, H = 844, 390
 # the page is served from this machine, so that the saved checkpoint is kept between visits as it is on the real page
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -141,11 +141,12 @@ with sync_playwright() as p:
         pg.evaluate('__flo.shot()'); f = ROOT + f'/test/{name}.png'; pg.screenshot(path=f); shots.append(f)
     first = pg.evaluate('document.getElementById("playCp").hidden')
     pg.screenshot(path=ROOT + '/test/start.png'); shots.append(ROOT + '/test/start.png')
-    pg.evaluate('__flo.begin()'); pg.evaluate(BOT)
+    pg.evaluate('__flo.begin()'); pg.evaluate(BOT); pg.evaluate('__flo.S.log = {}')
     frames, drawn = 0, {}
     for name, cond in SHOTS:
         frames += pg.evaluate('__until(() => %s, 3000)' % cond); shot(name)
         if name in ('gate', 'rust', 'chain', 'last', 'roll', 'van'): drawn[name] = pg.evaluate('[__flo.info.calls, __flo.info.triangles]')   # draw calls and triangles in view at points along the course
+    clean = pg.evaluate('Object.assign({}, __flo.S.log)')   # the sounds asked for in the clean run: there should be no falling whistle, shock or squash among them
     run = pg.evaluate('__st()'); run['by_section_nuts_washers'] = pg.evaluate('__secs'); run['drum_nearest'] = pg.evaluate('__near')
     run['missed_kind_x_y_z'] = pg.evaluate('__flo.level.pickups.filter(p => !p.got).map(p => [p.kind, +p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1)])')
     info = pg.evaluate('({solids: __flo.solids.length, available: __flo.level.count})'); info['calls_triangles_at'] = drawn
@@ -154,29 +155,29 @@ with sync_playwright() as p:
     end = pg.evaluate('({drum: __D.state, at_barrier: Math.abs(__D.z - __D.stopZ) < 0.01, rev: __flo.G.rev, best: localStorage.getItem("flo.best"), checkpoint: localStorage.getItem("flo.checkpoint")})')
     pg.click('#pMain'); end['play_again'] = pg.evaluate('[__flo.G.rev, __D.state, +__flo.P.z.toFixed(1), __flo.G.nuts, __CR.filter(b => b.gone).length]')
     depot = pg.evaluate('__depot()')
-    # checkpoint: a second run as far as the crates on the bridges; out of lives there brings him back to the bridges' checkpoint with what he had at it, and the crates he smashed after it are back
-    pg.evaluate('__flo.restart()'); pg.evaluate('__until(() => __flo.G.cp && __flo.G.cp.i === 1 && __flo.P.z < __BC[2].cz - 3, 9000)')
+    # checkpoint: a second run as far as the crates on the bridges; out of lives there brings him back to the canopy's checkpoint (there is none at the bridges) with what he had at it, and the crates he smashed after it are back
+    pg.evaluate('__flo.restart()'); pg.evaluate('__until(() => __flo.G.cp && __flo.G.cp.i === 0 && __flo.P.z < __BC[2].cz - 3, 9000)')
     cp = {'saved': pg.evaluate('JSON.parse(localStorage.getItem("flo.checkpoint") || "null")'), 'bridge_crates_smashed': pg.evaluate('__BC.filter(b => b.gone).length'), 'lives': [pg.evaluate('__drop()') for _ in range(3)], 'over': pg.evaluate('__st()')['panel']}
-    pg.click('#pMain'); cp['after'] = pg.evaluate('[+__flo.P.z.toFixed(1), __flo.level.checkpoints[1].spawn.z, __flo.G.lives, __flo.G.nuts, __flo.G.washers]'); cp['bridge_crates_back'] = pg.evaluate('__BC.filter(b => !b.gone).length')
+    pg.click('#pMain'); cp['after'] = pg.evaluate('[+__flo.P.z.toFixed(1), __flo.level.checkpoints[0].spawn.z, __flo.G.lives, __flo.G.nuts, __flo.G.washers]'); cp['bridge_crates_back'] = pg.evaluate('__BC.filter(b => !b.gone).length')
     cp['saved'] = {k: (len(v) if k == 'got' else v) for k, v in (cp['saved'] or {}).items()}
     # how forgiving the trapezes are: the canopy from its checkpoint as far as the next one, in each way of pressing the buttons, letting go early, on time, and only at the top of each swing (9)
     sweep = {}
-    # then a slow thumb (0.3 s off the button between bars) and a stick pushed only 60% of the way. Each must reach the bridges' checkpoint (1) with 3 lives.
+    # then a slow thumb (0.3 s off the button between bars) and a stick pushed only 60% of the way. Each must reach the bridges (1) with 3 lives.
     for mode, wait, stick in [(m, 9, 1) for m in ('hold', 'react', 'manual', 'tap')] + [('hold', 18, 1), ('manual', 18, 1), ('hold', 9, 0.6), ('tap', 9, 0.6)]:
         for rel in (0.3, 0.55, 9):
-            pg.evaluate('window.__mode = "%s"; window.__rel = %s; window.__wait = %s; window.__stick = %s; __flo.restart({ i: 0, got: "" })' % (mode, rel, wait, stick)); pg.evaluate('__until(() => __flo.G.cp && __flo.G.cp.i >= 1, 6000)')
-            st = pg.evaluate('__st()'); sweep.setdefault('%s wait %s stick %s' % (mode, wait, stick), []).append([rel, st['lives'], st['nuts'], pg.evaluate('__flo.G.cp ? __flo.G.cp.i : -1')])
+            pg.evaluate('window.__mode = "%s"; window.__rel = %s; window.__wait = %s; window.__stick = %s; __flo.restart({ i: 0, got: "" })' % (mode, rel, wait, stick)); pg.evaluate('__until(() => __flo.P.grounded && __flo.P.z < __flo.level.starts[1].z, 6000)')
+            st = pg.evaluate('__st()'); sweep.setdefault('%s wait %s stick %s' % (mode, wait, stick), []).append([rel, st['lives'], st['nuts'], pg.evaluate('__flo.P.z < __flo.level.starts[1].z ? 1 : 0')])
     pg.evaluate('window.__mode = "hold"; window.__rel = 0.55; window.__wait = 9; window.__stick = 1')
-    # the bridges from their checkpoint: full jumps and quick taps over the cables on the deck, early, on time and late. Each must reach the drum chase's checkpoint (2) with 3 lives.
+    # the bridges from their start: full jumps and quick taps over the cables on the deck, early, on time and late. Each must reach the drum chase's checkpoint (1) with 3 lives.
     bridges = []
     for tapj, jd in [('false', 1.0), ('false', 1.7), ('false', 2.5), ('true', 1.0), ('true', 1.6), ('true', 2.2)]:
-        pg.evaluate('window.__tapj = %s; window.__jd = %s; __flo.restart({ i: 1, got: "" })' % (tapj, jd)); pg.evaluate('__until(() => __flo.G.paused || (__flo.G.cp && __flo.G.cp.i >= 2), 6000)')
+        pg.evaluate('window.__tapj = %s; window.__jd = %s; __flo.restart({ i: 1, got: "", test: 1 })' % (tapj, jd)); pg.evaluate('__until(() => __flo.G.paused || (__flo.G.cp && __flo.G.cp.i >= 1), 6000)')
         st = pg.evaluate('__st()'); bridges.append([tapj, jd, st['lives'], st['nuts'], st['washers'], st['time'], pg.evaluate('__flo.G.cp ? __flo.G.cp.i : -1')])
     pg.evaluate('window.__tapj = false; window.__jd = 1.7')
     # the drum chase from its checkpoint: pulling the stick down at once, and 0.33 s, 0.67 s and 1 s after the camera turns; jumping at the edges and 1.5 m early; spinning through crates or jumping them. Each must end on the finish card with 3 lives.
     chase = []
     for late, je, nospin in [(0, 0.55, 'false'), (20, 0.55, 'false'), (40, 0.55, 'false'), (60, 0.55, 'false'), (0, 1.5, 'false'), (20, 1.5, 'true'), (40, 0.55, 'true')]:
-        pg.evaluate('window.__late = %s; window.__je = %s; window.__nospin = %s; window.__near = 99; __flo.restart({ i: 2, got: "" })' % (late, je, nospin)); pg.evaluate('__until(() => __flo.G.paused, 4000)')
+        pg.evaluate('window.__late = %s; window.__je = %s; window.__nospin = %s; window.__near = 99; __flo.restart({ i: 2, got: "", test: 1 })' % (late, je, nospin)); pg.evaluate('__until(() => __flo.G.paused, 4000)')
         st = pg.evaluate('__st()'); chase.append([late, je, nospin, st['lives'], st['nuts'], st['washers'], st['time'], pg.evaluate('__near'), st['panel'][:16]])
     pg.evaluate('window.__late = 0; window.__je = 0.55; window.__nospin = false')
     squash = pg.evaluate('__squash()'); cfall = pg.evaluate('__cfall()'); pg.evaluate('__flat()'); shot('flat')
@@ -206,20 +207,37 @@ with sync_playwright() as p:
     pg.click('#pMain')
     again = pg.evaluate('__st()')
     # a fresh visit offers the saved checkpoint on the start screen, and starts there; the best time of the finished runs is shown
-    pg.evaluate('__flo.restart({ i: 0, got: "" })'); pg.evaluate('__until(() => __flo.G.cp && __flo.G.cp.i >= 1, 6000)')
+    heard = pg.evaluate('__flo.S.log')   # every sound the game asked for in all of the above, and how often
+    pg.evaluate('__flo.restart({ i: 1, got: "", test: 1 })'); pg.evaluate('__until(() => __flo.G.cp && __flo.G.cp.i >= 1, 6000)')
     load()
     best = [pg.evaluate('document.getElementById("best").hidden'), pg.evaluate('document.getElementById("best").textContent')]
     pg.screenshot(path=ROOT + '/test/start2.png')
     cp['start_button'] = [first, pg.evaluate('document.getElementById("playCp").hidden'), pg.evaluate('document.getElementById("playCp").textContent')]
     if not cp['start_button'][1]:
         pg.click('#playCp'); pg.evaluate('__flo.sim(2)'); cp['started_at'] = pg.evaluate('[+__flo.P.z.toFixed(1), __flo.G.nuts, __flo.G.lives]')
-    # with nothing saved, the test button on the start screen goes straight to the newest section
-    pg.evaluate('localStorage.clear()'); load()
-    skip = [pg.evaluate('document.getElementById("playSkip").hidden'), pg.evaluate('document.getElementById("playSkip").textContent')]
-    pg.click('#playSkip'); pg.evaluate('__flo.sim(2)'); skip.append(pg.evaluate('[+__flo.P.z.toFixed(1), __flo.level.checkpoints[2].spawn.z, __flo.G.lives]'))
+    # the skip button has gone; a checkpoint saved by the stage 5 build (three checkpoints: 0 canopy, 1 bridges, 2 drum chase) still offers the right place
+    old = [pg.evaluate('!!document.getElementById("playSkip")')]
+    for i in (0, 1, 2):
+        pg.evaluate('localStorage.setItem("flo.checkpoint", JSON.stringify({ i: %d, nuts: 5, washers: 1, time: 60, got: "0".repeat(133) }))' % i); load()
+        old.append(pg.evaluate('document.getElementById("playCp").textContent'))
+    # the sounds, each played once into a context that renders faster than real time: [loudest point, average level, the part of that above 400 Hz]. None may be silent and none may reach 1.
+    audit = pg.evaluate('__flo.S.audit()')
+    quiet = [n for n, v in audit.items() if v[0] < 0.03 or v[2] < 0.25 * v[1]]; loud = [n for n, v in audit.items() if v[0] > 0.9]   # too quiet = hardly there at all, or nearly all of it too low for a phone speaker
+    missing = [n for n in audit if n not in heard and n not in ('click', 'chirp', 'rumble', 'hum', 'wind')]
+    # the sound button and a real tap on Play (which starts the sound system)
+    pg.evaluate('localStorage.clear()'); load(); pg.click('#play'); pg.evaluate('__flo.sim(30, () => ({ y: 1 }))'); pg.evaluate('__flo.panel("pause")')
+    snd = [pg.evaluate('__flo.S.on'), pg.evaluate('document.getElementById("pSound").textContent')]; pg.click('#pSound'); snd += [pg.evaluate('__flo.S.on'), pg.evaluate('document.getElementById("pSound").textContent'), pg.evaluate('localStorage.getItem("flo.sound")'), pg.evaluate('document.getElementById("pPerf").textContent')]
+    pg.screenshot(path=ROOT + '/test/pause.png'); pg.click('#pSound')
+    # the frame-rate watch. A device that manages 30 frames a second and then 58 once the picture is drawn with fewer pixels: one step down, and it stays there.
+    # A device held at 30 whatever is drawn (a battery saver): one step down is tried, makes no difference, is undone, and it stops trying.
+    def paced(seq):
+        load(); pg.evaluate('for (let i = 0; i < 150; i++) __flo.pace(1 / 60)')
+        for fps, n in seq: pg.evaluate('for (let i = 0; i < %d; i++) __flo.pace(1 / %d)' % (n, fps))
+        r = pg.evaluate('__flo.perf()'); return [r['prI'], r['prLock'], round(r['ratio'], 2), round(1 / r['ft'])]
+    pace = {'steady_60': paced([(60, 300)]), 'slow_then_fine': paced([(30, 90), (58, 300)]), 'still_slow_twice': paced([(30, 90), (40, 600)]), 'held_at_30': paced([(30, 500)])}
     print(json.dumps({'frames': frames, 'run': run, 'end': end, 'info': info, 'crates_smashed': crates, 'depot': depot, 'sweep_rel_lives_nuts_checkpoint': sweep, 'bridges_tap_jd_lives_nuts_washers_time_checkpoint': bridges,
                       'chase_late_je_nospin_lives_nuts_washers_time_nearest': chase, 'squash': squash, 'chase_fall': cfall, 'clamp': clamp, 'best_hidden_text': best, 'zap_kind_live_dark': zap, 'crate': crate, 'shock': shock, 'sway_lives_deaths_paused': sway,
-                      'skip_button': skip, 'hot_reach_button_glow': hot, 'checkpoint': cp, 'hang': hang, 'thumb_jumpHeld_grab_jumped': thumb, 'lives_deaths_paused': lives,
+                      'old_save_skip_button_then_start_at': old, 'sound_audit_peak_level_above400': audit, 'sounds_too_quiet': quiet, 'sounds_too_loud': loud, 'sounds_never_asked_for': missing, 'heard_in_clean_run': clean, 'heard_in_all': heard, 'sound_button': snd, 'pace_step_locked_ratio_fps': pace, 'hot_reach_button_glow': hot, 'checkpoint': cp, 'hang': hang, 'thumb_jumpHeld_grab_jumped': thumb, 'lives_deaths_paused': lives,
                       'over': over, 'after_try_again': again, 'logs': logs[:12]}, indent=1))
     b.close()
 def sheet(files, cols, name, w=W, h=H):
@@ -228,4 +246,4 @@ def sheet(files, cols, name, w=W, h=H):
         im.paste(Image.open(f).convert('RGB').resize((w, h)), ((i % cols) * w, (i // cols) * h))
     im.save(ROOT + '/test/' + name, quality=80)
 sheet(shots, 5, 'sheet.jpg', W // 2, H // 2)   # everything, small
-sheet([ROOT + '/test/%s.png' % n for n, _ in NEW], 2, 'sheet5.jpg')   # the stage 5 shots (the depot gate and the drum chase), full size
+sheet([ROOT + '/test/%s.png' % n for n in NEW], 2, 'sheet6.jpg')   # the stage 6 effects, full size

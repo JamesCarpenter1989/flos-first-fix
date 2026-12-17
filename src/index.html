@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Flo's First Fix</title>
-<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, through an overgrown depot: along tilting cable tray, swinging from channel trapezes, crossing wire basket bridges, jumping sparking cables and smashing crates, then running towards the screen from a runaway cable drum to the Armaflo van. Collect 120 hex nuts, 12 washers and a hidden gold beam clamp. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard. Stage 5 build: all five sections of level 1.">
+<meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, through an overgrown depot: along tilting cable tray, swinging from channel trapezes, crossing wire basket bridges, jumping sparking cables and smashing crates, then running from a runaway cable drum to the Armaflo van. Collect 120 hex nuts, 12 washers and a hidden gold beam clamp. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard, and has sound effects that can be turned off.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -76,6 +76,7 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
 .go{height:48px;padding:0 26px;border:0;border-radius:12px;background:#ED721A;color:#fff;font:600 16px Inter,system-ui,sans-serif;letter-spacing:-.02em;cursor:pointer}
 .go.alt{background:#005CA9}
 .go.sm{height:40px;padding:0 16px;font-size:14px}
+.s2{font-size:12px;opacity:.8}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -97,7 +98,7 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
   </div>
 </div>
 <div id="rot"><span class="pill">Turn your phone sideways for the best view</span></div>
-<div id="keys" class="pill">Arrow keys or W A S D to move · Space to jump, again in the air for a double jump · Hold G to grab a trapeze · E to spin · P to pause · R to restart</div>
+<div id="keys" class="pill">Arrow keys or W A S D to move · Space to jump, again in the air for a double jump · Hold G to grab a trapeze · E to spin · P to pause · R to restart · M for sound</div>
 <div id="touch">
   <div id="stickZone"></div>
   <div id="stick"><div id="knob"></div></div>
@@ -113,6 +114,8 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
     <h2 id="pTitle">Paused</h2>
     <p class="sub" id="pText"></p>
     <div class="row"><button class="go" id="pMain">Resume</button><button class="go alt" id="pAlt">Restart level</button></div>
+    <div class="row"><button class="go alt sm" id="pSound">Turn sound off</button></div>
+    <p class="sub s2" id="pPerf" hidden></p>
   </div>
 </div>
 <div id="start">
@@ -160,7 +163,7 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
     <h1>Flo's First Fix</h1>
     <p class="sub">The jungle took the depot. Flo's taking it back, one trapeze at a time.</p>
     <div class="row"><button id="play" autofocus>Play</button><span class="lvl">Level 1 – Overgrown depot</span></div>
-    <div class="row"><button class="go alt sm" id="playCp" hidden></button><button class="go alt sm" id="playSkip"></button></div>
+    <div class="row"><button class="go alt sm" id="playCp" hidden></button></div>
   </div>
   <div id="foot"><span id="best" hidden></span><span>Supply certainty during first-fix M&amp;E</span></div>
 </div>
