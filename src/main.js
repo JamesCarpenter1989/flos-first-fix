@@ -66,7 +66,7 @@ swirl.visible = false; scene.add(swirl);
 // ---- player ----
 const SPEED = 8.2, ACC = 46, AIR = 26, GRAV = 26, JUMP = 9.5, JUMP2 = 9, STEP = 0.35, HEIGHT = 1.6, RW = 0.35, RS = 0.25, SLIDE = 11, LIVES = 3;
 // trapezes: how close his hands must be to a bar to catch it (along the course, and up or down), the hop he gets for letting go, and how long before he can catch the same bar again
-const CATCH_Z = 1.1, CATCH_Y = 1.0, HOP = 3, REGRAB = 0.45, PULL = 3.5, AIM = 0.8, WANT = 0.7, MIN_HANG = 0.3, CP_KEY = 'flo.checkpoint', BEST_KEY = 'flo.best';
+const CATCH_Z = 1.1, CATCH_Y = 1.0, HOP = 3, REGRAB = 0.45, PULL = 3.5, AIM = 0.8, WANT = 0.7, MIN_HANG = 0.3, CP_KEY = 'flo.checkpoint', CPS_KEY = 'flo.checkpoints', BEST_KEY = 'flo.best';
 const SMASH = 1.6;   // how close a crate's middle must be for a spin to smash it
 const P = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, ground: null, coyote: 0, buffer: 0, jumps: 0, yaw: 0, spin: -1, spinCd: 0, flip: -1, dead: 0, won: 0, deaths: 0, t: 0, safe: level.spawn, hang: null, lock: null, lockT: 0, flung: false, oy: 0, oz: 0, tilt: 0, target: null, reach: false, want: 0, hangT: 0, grabWas: false, shock: 0, flat: false, sq: 0, fell: false, stepN: 0, clack: 0 };   // sq = squash (below 0) or stretch (above) left over from a landing or a jump; fell = the falling whistle has gone off
 const G = { nuts: 0, washers: 0, clamp: 0, lives: LIVES, time: 0, sec: 0, paused: false, over: false, cp: null, rev: false, whole: true };   // the run so far; cp = the checkpoint reached; rev = the drum chase is on: the camera faces Flo and the stick is turned round to match; whole = the run has covered the whole level (not started part-way along)
@@ -111,7 +111,8 @@ function restart(cp) {
 }
 function saveCp(i) {
   G.cp = { i, v: 6, nuts: G.nuts, washers: G.washers, time: G.time, got: pickups.map(p => p.got ? 1 : 0).join('') };   // v: 6 = saved by a build with two checkpoints
-  try { localStorage.setItem(CP_KEY, JSON.stringify(G.cp)); } catch (e) { /* no storage here: the checkpoint still works until the page is closed */ }
+  savedCps[i] = G.cp;   // each checkpoint is kept as it was the last time he reached it, for Resume on the start screen
+  try { localStorage.setItem(CPS_KEY, JSON.stringify(savedCps)); localStorage.removeItem(CP_KEY); } catch (e) { /* no storage here: the checkpoint still works until the page is closed */ }
   toast('Checkpoint', 1500); S.play('checkpoint'); level.cheer(level.checkpoints[i]);
 }
 
@@ -411,12 +412,11 @@ const PADS = [[/playstation|dualsense|dualshock|sony|054c/i, ['Cross', 'Square',
 const padNames = () => { const id = input.pad.id || 'pad'; return PADS.find(p => p[0].test(id))[1]; };
 const words = msg => { const key = input.device === 'pad' ? 2 : document.body.classList.contains('touch') ? 0 : 1, n = padNames(); return msg.replace(/\{([a-z]+)\}/g, (m, w) => WORDS[w][key]).replace(/\{(\d)\}/g, (m, i) => n[i]); };
 function toast(msg, ms) { const t = $('toast'); t.textContent = words(msg); t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 1800); }
-// the best time and the most nuts of any finished run are kept for the start screen, and a finished run clears the saved checkpoint
+// the best time and the most nuts of any finished run are kept for the start screen. The checkpoints he has reached stay, for Resume (17 Dec 2026, James).
 function saveBest() {
   try {
     const b = JSON.parse(localStorage.getItem(BEST_KEY)) || {};
     if (G.whole) localStorage.setItem(BEST_KEY, JSON.stringify({ time: Math.min(b.time || 1e9, Math.floor(G.time)), nuts: Math.max(b.nuts || 0, G.nuts), clamp: b.clamp || G.clamp ? 1 : 0 }));
-    localStorage.removeItem(CP_KEY);
   } catch (e) { /* no storage here */ }
 }
 function fade(on, zap) { $('fade').classList.toggle('zap', !!zap); $('fade').classList.toggle('on', on); }
@@ -444,8 +444,8 @@ function panel(kind) {
 }
 // ---- a gamepad on the start screen and on the cards ----
 // The stick or the D-pad moves a white outline from button to button, the bottom button (A) presses the outlined one, Start does the main one, and on the pause card B or Start carries on.
-let sel = 0, cardAt = 0;
-const menuBtns = () => (running ? ['pMain', 'pAlt', 'pSound'] : ['play', 'playCp']).map($).filter(b => !b.hidden);
+let sel = 0, cardAt = 0, cpsOpen = false;   // cpsOpen = the start screen is showing the checkpoints to resume from
+const menuBtns = () => (running ? ['pMain', 'pAlt', 'pSound'].map($) : cpsOpen ? [...$('cpList').children, $('cpBack')] : [$('play'), $('resume')]).filter(b => !b.hidden && !b.disabled);
 function mark(i) {
   for (const b of document.querySelectorAll('.sel')) b.classList.remove('sel');
   const bs = menuBtns();
@@ -459,7 +459,7 @@ function menuPad() {
   for (const a of acts) {
     if (a === 'next' || a === 'prev') { mark(sel + (a === 'next' ? 1 : -1)); continue; }
     if (performance.now() - cardAt < CARD_WAIT) continue;   // a button being hammered as a card comes up does not press the card's buttons
-    if (a === 'back') { if (panelKind === 'pause') panel(); else continue; }
+    if (a === 'back') { if (panelKind === 'pause') panel(); else if (!running && cpsOpen) chooser(false); else continue; }
     else if (a === 'start' && panelKind === 'pause') panel();
     else menuBtns()[a === 'start' ? 0 : sel].click();
     break;
@@ -546,16 +546,40 @@ function begin(cp) {
 // before the game starts, the start screen listens for a gamepad
 function lobby() { if (running) return; requestAnimationFrame(lobby); menuPad(); }
 if (!TEST) lobby();
-// a checkpoint reached on an earlier visit can be started from
-let savedCp = null;
+// The start screen has Start and Resume (17 Dec 2026, James). Start always begins at the depot gate, where the moves are
+// learnt. Resume is live once a checkpoint has been reached in this browser, and offers every checkpoint reached.
+// savedCps[i] = checkpoint i as it was the last time he reached it (what he had collected, the time on the clock).
+let savedCps = [];
 try {
-  const c = JSON.parse(localStorage.getItem(CP_KEY));
-  if (c && typeof c.got === 'string') {
-    if (!c.v) { c.i = c.i === 2 ? 1 : 0; c.v = 6; }   // saved by a build that also had a checkpoint at the bridges: that one becomes the canopy's, and the drum chase's moves up
-    if (level.checkpoints[c.i]) savedCp = c;
+  let list = JSON.parse(localStorage.getItem(CPS_KEY));
+  if (!Array.isArray(list)) {
+    list = [];
+    const c = JSON.parse(localStorage.getItem(CP_KEY));   // a save from before Resume: one checkpoint only, the furthest reached
+    if (c && typeof c.got === 'string') {
+      if (!c.v) { c.i = c.i === 2 ? 1 : 0; c.v = 6; }   // saved by a build that also had a checkpoint at the bridges: that one becomes the canopy's, and the drum chase's moves up
+      list[c.i] = c;
+    }
   }
+  let far = -1;
+  level.checkpoints.forEach((_, i) => { const c = list[i]; if (c && typeof c.got === 'string') { c.i = i; savedCps[i] = c; far = i; } });
+  // a checkpoint before one he has reached was reached too: with nothing saved for it, it gives the place and nothing collected
+  for (let i = 0; i < far; i++) if (!savedCps[i]) savedCps[i] = { i, v: 6, nuts: 0, washers: 0, time: 0, got: '' };
 } catch (e) { /* no storage here */ }
-if (savedCp) { $('playCp').textContent = 'Start at ' + level.checkpoints[savedCp.i].name; $('playCp').hidden = false; }
+level.checkpoints.forEach((c, i) => {
+  const b = document.createElement('button'), n = c.name.replace(/^the /, '');
+  b.className = 'go alt'; b.textContent = n[0].toUpperCase() + n.slice(1); b.hidden = !savedCps[i];
+  b.addEventListener('click', () => play(savedCps[i]));
+  $('cpList').appendChild(b);
+});
+$('resume').disabled = !savedCps.some(Boolean);
+function chooser(on) {
+  cpsOpen = on; $('sMain').hidden = on; $('sCps').hidden = !on;
+  mark(0);
+  if (input.device !== 'pad') (on ? menuBtns()[0] : $('resume')).focus();
+}
+$('resume').addEventListener('click', () => { S.play('click'); chooser(true); });
+$('cpBack').addEventListener('click', () => { S.play('click'); chooser(false); });
+addEventListener('keydown', e => { if (!running && cpsOpen && e.code === 'Escape') chooser(false); });
 try {
   const b = JSON.parse(localStorage.getItem(BEST_KEY));
   if (b && b.time) { $('best').textContent = 'Best ' + Math.floor(b.time / 60) + ':' + String(b.time % 60).padStart(2, '0') + ' · Nuts ' + b.nuts + ' / ' + level.count[0] + (b.clamp ? ' · Gold clamp found' : ''); $('best').hidden = false; }
@@ -572,7 +596,6 @@ const play = cp => {
   begin(cp);
 };
 $('play').addEventListener('click', () => play());
-$('playCp').addEventListener('click', () => play(savedCp));
 // every shader is built now, behind the start screen, so that nothing has to be built in the middle of a run the first time it is needed (the glow on a trapeze, the bones in a shock)
 try { renderer.compile(scene, camera); } catch (e) { /* they are built as they are needed instead */ }
 

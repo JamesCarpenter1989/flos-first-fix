@@ -140,7 +140,7 @@ with sync_playwright() as p:
     shots = []
     def shot(name):
         pg.evaluate('__flo.shot()'); f = ROOT + f'/test/{name}.png'; pg.screenshot(path=f); shots.append(f)
-    first = pg.evaluate('document.getElementById("playCp").hidden')
+    first = pg.evaluate('document.getElementById("resume").disabled')   # nothing to resume on a first visit
     pg.screenshot(path=ROOT + '/test/start.png'); shots.append(ROOT + '/test/start.png')
     pg.evaluate('__flo.begin()'); pg.evaluate(BOT); pg.evaluate('__flo.S.log = {}')
     frames, drawn = 0, {}
@@ -213,14 +213,16 @@ with sync_playwright() as p:
     load()
     best = [pg.evaluate('document.getElementById("best").hidden'), pg.evaluate('document.getElementById("best").textContent')]
     pg.screenshot(path=ROOT + '/test/start2.png')
-    cp['start_button'] = [first, pg.evaluate('document.getElementById("playCp").hidden'), pg.evaluate('document.getElementById("playCp").textContent')]
+    CPS = '[...document.getElementById("cpList").children].filter(b => !b.hidden).map(b => b.textContent).join(" | ")'
+    cp['start_button'] = [first, pg.evaluate('document.getElementById("resume").disabled'), pg.evaluate(CPS)]   # Start and Resume: Resume offers every checkpoint reached
     if not cp['start_button'][1]:
-        pg.click('#playCp'); pg.evaluate('__flo.sim(2)'); cp['started_at'] = pg.evaluate('[+__flo.P.z.toFixed(1), __flo.G.nuts, __flo.G.lives]')
+        pg.click('#resume'); cp['chooser'] = pg.evaluate('[document.getElementById("sMain").hidden, document.getElementById("sCps").hidden]')
+        pg.click('#cpList button:last-child'); pg.evaluate('__flo.sim(2)'); cp['started_at'] = pg.evaluate('[+__flo.P.z.toFixed(1), __flo.G.nuts, __flo.G.lives]')
     # the skip button has gone; a checkpoint saved by the stage 5 build (three checkpoints: 0 canopy, 1 bridges, 2 drum chase) still offers the right place
     old = [pg.evaluate('!!document.getElementById("playSkip")')]
     for i in (0, 1, 2):
-        pg.evaluate('localStorage.setItem("flo.checkpoint", JSON.stringify({ i: %d, nuts: 5, washers: 1, time: 60, got: "0".repeat(133) }))' % i); load()
-        old.append(pg.evaluate('document.getElementById("playCp").textContent'))
+        pg.evaluate('localStorage.removeItem("flo.checkpoints"); localStorage.setItem("flo.checkpoint", JSON.stringify({ i: %d, nuts: 5, washers: 1, time: 60, got: "0".repeat(133) }))' % i); load()
+        old.append(pg.evaluate(CPS))
     # the sounds, each played once into a context that renders faster than real time: [loudest point, average level, the part of that above 400 Hz]. None may be silent and none may reach 1.
     audit = pg.evaluate('__flo.S.audit()')
     quiet = [n for n, v in audit.items() if v[0] < 0.03 or v[2] < 0.25 * v[1]]; loud = [n for n, v in audit.items() if v[0] > 0.9]   # too quiet = hardly there at all, or nearly all of it too low for a phone speaker
