@@ -81,12 +81,14 @@ BOT = r"""
   // the depot: the first message, and the first crate stops him if he does not spin
   window.__depot = () => { F.restart(); const b = CR[0]; F.sim(4); const tip = document.getElementById('toast').textContent; window.__until(() => P.z < b.cz + 4, 900); F.sim(120, () => ({ y: 1 }));
     return { tip, stopped_at: [+(P.z - b.cz).toFixed(2), b.gone], lives: G.lives }; };
-  // the drum: do nothing once it has come down and it must flatten him, and he comes back before the place that sets it off, with the drum back on its gantry.
-  // Then stop part-way down the road: flattened again, and this time he comes back where he was with the drum set back behind him. Then on to the van.
+  // the drum: do nothing once it has come down and it must flatten him, and he comes back at the start of the drum chase (its checkpoint) with the drum back on its gantry.
+  // Then run part-way down the road jumping the crates, so the drum smashes them, and stop: flattened again, back at the start again, and the crates are back with their nuts inside. Then on to the van.
   window.__squash = () => { F.restart({ i: 2, got: '' }); const out = {}; window.__until(() => G.rev, 900); F.sim(250);
-    out.first = { lives: G.lives, rev: G.rev, drum: D.state, z: +P.z.toFixed(1), trig: +D.trigZ.toFixed(1) };
-    window.__until(() => window.__u('road', 2) > 0.5, 2500); const z0 = P.z, l = G.lives; let flat = false; for (let i = 0; i < 400 && G.lives === l; i++) { F.sim(1); flat = flat || P.flat; } F.sim(70);
-    out.second = { lives: G.lives, flat, rev: G.rev, drum: D.state, drum_behind: +(D.z - P.z).toFixed(1), z: [+z0.toFixed(1), +P.z.toFixed(1)] };
+    const CC = window.__CC, loose = () => F.level.pickups.filter(p => p.home && p.home.chase && !p.got && !p.box).length, nuts0 = G.nuts;
+    out.first = { lives: G.lives, rev: G.rev, drum: D.state, z: +P.z.toFixed(1), start: D.spawn.z };
+    window.__nospin = true; window.__until(() => window.__u('road', 2) > 0.5, 2500); window.__nospin = false;
+    const z0 = P.z, l = G.lives, had = G.nuts; let flat = false, smashed = 0, out_of_crates = 0; for (let i = 0; i < 400 && G.lives === l; i++) { F.sim(1); flat = flat || P.flat; smashed = Math.max(smashed, CC.filter(b => b.gone).length); out_of_crates = Math.max(out_of_crates, loose()); } F.sim(70);
+    out.second = { lives: G.lives, flat, rev: G.rev, drum: D.state, z: [+z0.toFixed(1), +P.z.toFixed(1)], crates_smashed_then_back: [smashed, CC.filter(b => b.gone).length], nuts_out_then_back_in: [out_of_crates, loose()], kept_nuts: [had - nuts0, G.nuts - nuts0] };
     window.__until(() => G.paused, 4000); out.end = window.__st().panel.slice(0, 16) + ', lives ' + G.lives; return out; };
   // caught by the drum, a few frames on: for the picture
   window.__flat = () => { F.restart({ i: 2, got: '' }); window.__until(() => G.rev, 900); for (let i = 0; i < 400 && !P.flat; i++) F.sim(1); F.sim(8); return P.flat; };

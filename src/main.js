@@ -273,9 +273,15 @@ function tick(dt) {
     if (st !== P.shock) { P.shock = st; if (st === 2) fade(false); if (st === 4) fade(true); }
     if (P.flat && P.dead < 0.4) fade(true);
     if (P.dead <= 0) {
-      P.dead = 0; level.reset(); place(P.safe, G.rev ? Math.PI : undefined);
-      // in the chase he comes back where he last stood, with the drum set back behind him; from before the drum came down, it is back on its gantry
-      if (G.rev && dr.state !== 'stuck') { if (P.safe.z > dr.trigZ) { G.rev = false; dr.reset(); } else dr.back(P.safe.z); }
+      const caught = P.flat;
+      P.dead = 0; level.reset();
+      // Caught by the drum: back to the start of the drum chase, with the drum on its gantry again and the crates back. He keeps what he has collected.
+      if (caught) { level.resetChase(); G.rev = false; place(dr.spawn, Math.PI); }
+      else {
+        place(P.safe, G.rev ? Math.PI : undefined);
+        // a fall in the chase: he comes back where he last stood, with the drum set back behind him; from before the drum came down, it is back on its gantry
+        if (G.rev && dr.state !== 'stuck') { if (P.safe.z > dr.trigZ) { G.rev = false; dr.reset(); } else dr.back(P.safe.z); }
+      }
       if (G.lives <= 0) { G.over = true; panel('over'); } else fade(false);
     }
   }

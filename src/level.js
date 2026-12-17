@@ -24,7 +24,7 @@ const MAT = {
   zap: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
   beam: mat(0x575a5e), rod: new THREE.MeshLambertMaterial({ color: 0xffffff }), cp: mat(0xed721a),
   glow: new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.5, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }),
-  gold: mat(0xf2c230, { emissive: 0x8a6400 }), wood: mat(0x9a6b3a), van: mat(0xf2f4f5), blue: mat(0x024892), glass: mat(0x1b2733), lamp: new THREE.MeshBasicMaterial({ color: 0xfff1c4 }),
+  gold: mat(0xf2c230, { emissive: 0x8a6400 }), wood: mat(0x9a6b3a), van: mat(0x2461c8), tarp: mat(0x1a2b5c), alu: mat(0xb4bcc2), orange: mat(0xED721A), plate: mat(0xf2f0e6), glass: mat(0x1b2733), lamp: new THREE.MeshBasicMaterial({ color: 0xfff1c4 }),
   dark: new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false }),
 };
 const BOX = new THREE.BoxGeometry(1, 1, 1), ICO = new THREE.IcosahedronGeometry(1, 1);
@@ -62,6 +62,18 @@ function bannerTexture(text) {
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 76);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// The tagline as it is on the cab doors: white lettering with nothing behind it
+function doorTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.font = '600 48px Inter, Arial, Helvetica, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Supply certainty', 256, 34); g.fillText('during first-fix M&E', 256, 96);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
 
@@ -346,7 +358,7 @@ function ringGeo(sides, R, hole, depth) {
 
 export function buildLevel(scene, logo) {
   const r = rng(7), solids = [], pickups = [], trays = [], sparks = [], crates = [], tips = [], keep = [], g = new THREE.Group(), DEEP = -20, FALL_AFTER = 0.5;
-  const logoTex = logoTexture(logo);
+  const logoTex = logoTexture(logo), doorTex = doorTexture();
   const CRATE = 1.1, ZAP_PER = 2.8, ZAP_ON = 1.2, ZAP_WARN = 0.6;   // crate size; hanging cables are live for ZAP_ON seconds in every ZAP_PER, after ZAP_WARN seconds of flicker
   scene.add(g);
   const pick = (x, y, z, kind = 0) => pickups.push({ x, y, z, kind, got: false, pop: 0, hid: false });   // kind 0 = hex nut, 1 = washer, 2 = the gold beam clamp
@@ -562,25 +574,36 @@ export function buildLevel(scene, logo) {
   for (let k = 0; k < 9; k++) box(k % 2 ? MAT.cable : MAT.stripe, c.x - 2.4 + k * 0.6, c.y + 2.72, bz, 0.6, 0.34, 0.34);
   // The camera is facing back up the road by now, so the finish is a banner painted on the yard floor that reads the right way up from there, between two orange posts.
   const flat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0)));
-  const sign = (w, h, x, y, z, map, q) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map })); m.position.set(x, y, z); if (q) m.quaternion.copy(q); g.add(m); return m; };
+  const sign = (w, h, x, y, z, map, q, clear) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, transparent: !!clear })); m.position.set(x, y, z); if (q) m.quaternion.copy(q); g.add(m); return m; };
   sign(5, 1.25, c.x, c.y + 0.03, finish.z + 1, bannerTexture('Finish'), flat);
   for (const sx of [-3.2, 3.2]) box(MAT.cp, c.x + sx, c.y + 0.5, finish.z, 0.25, 1, 0.25);
-  // the Armaflo van, parked beside the finish with its back doors open and lengths of tray on the roof rack. Its nose points down the course, towards the camera. zf = its front.
+  // The Armaflo van, parked beside the finish with its nose pointing down the course, towards the camera. zf = its front.
+  // It follows a photo of the fleet: a blue dropside truck with a black grille, bumper and sills, an orange line along each side of the cab rising to the bonnet,
+  // the tagline in white and the logo on each door, the logo on the bonnet, a black frame behind the cab, aluminium dropsides and the load under a dark blue tarpaulin.
   (function van(x, y, zf) {
-    for (const dz of [0.95, 4.4]) for (const sx of [-0.92, 0.92]) put(WHEEL, MAT.cable, x + sx, y + 0.37, zf + dz, 0.74, 0.28, 0.74, 0, 0, Math.PI / 2);
-    box(MAT.van, x, y + 1.4, zf + 3.65, 2, 1.9, 3.5); box(MAT.van, x, y + 1.3, zf + 1.3, 2, 1.7, 1.2); box(MAT.van, x, y + 0.88, zf + 0.45, 2, 0.86, 0.9);   // load space, cab, bonnet
-    box(MAT.blue, x, y + 0.62, zf + 2.7, 2.03, 0.34, 5.43);                                             // blue band along the bottom
-    box(MAT.glass, x, y + 1.72, zf + 0.72, 1.8, 0.7, 0.08, -0.3);                                       // windscreen
-    for (const sx of [-1, 1]) box(MAT.glass, x + sx, y + 1.72, zf + 1.3, 0.04, 0.6, 0.9);               // side windows
-    box(MAT.cable, x, y + 0.5, zf - 0.04, 2.06, 0.26, 0.12); box(MAT.cable, x, y + 0.98, zf - 0.01, 0.9, 0.28, 0.04);   // bumper, grille
-    for (const sx of [-0.72, 0.72]) box(MAT.lamp, x + sx, y + 0.98, zf - 0.01, 0.34, 0.2, 0.04);
-    for (const sx of [-1, 1]) box(MAT.van, x + sx * 1.42, y + 1.4, zf + 5.72, 0.06, 1.86, 0.95, 0, sx * -0.5, 0);   // back doors, open
-    box(MAT.glass, x, y + 1.4, zf + 5.38, 1.8, 1.7, 0.06);
-    for (const dz of [2.3, 5]) box(MAT.cable, x, y + 2.42, zf + dz, 2.1, 0.07, 0.07);                   // roof rack
-    box(MAT.steel, x - 0.45, y + 2.51, zf + 3.5, 0.6, 0.1, 4.4); box(MAT.steel, x + 0.4, y + 2.53, zf + 3.4, 0.45, 0.14, 4);
-    for (const sx of [-1, 1]) sign(2.4, 0.8, x + sx * 1.012, y + 1.6, zf + 3.65, logoTex).rotation.y = sx * Math.PI / 2;
-    sign(1.5, 0.5, x, y + 1.318, zf + 0.45, logoTex, flat);
-    solids.push(Object.assign(new Slab(x, y + 2.35, zf + 5.4, 5.4, 2, 2.35), { side: true, safe: false }));
+    for (const dz of [0.95, 4.4]) for (const sx of [-1, 1]) {
+      put(WHEEL, MAT.cable, x + sx * 0.92, y + 0.37, zf + dz, 0.74, 0.28, 0.74, 0, 0, Math.PI / 2);
+      put(WHEEL, MAT.alu, x + sx * 1.065, y + 0.37, zf + dz, 0.4, 0.04, 0.4, 0, 0, Math.PI / 2);
+    }
+    box(MAT.van, x, y + 0.9, zf + 0.45, 2, 0.8, 0.9); box(MAT.van, x, y + 1.375, zf + 1.35, 2, 1.75, 1.3);                  // bonnet, cab
+    box(MAT.cable, x, y + 0.56, zf + 1, 2.04, 0.22, 2); box(MAT.cable, x, y + 0.6, zf - 0.05, 2.06, 0.4, 0.14);             // sills, bumper
+    box(MAT.cable, x, y + 1.02, zf - 0.012, 1, 0.4, 0.05); box(MAT.plate, x, y + 0.58, zf - 0.125, 0.5, 0.12, 0.02);        // grille, number plate (blank)
+    box(MAT.glass, x, y + 1.78, zf + 0.72, 1.8, 0.72, 0.08, -0.3);                                                          // windscreen
+    for (const sx of [-1, 1]) {
+      box(MAT.lamp, x + sx * 0.74, y + 1.08, zf - 0.012, 0.36, 0.22, 0.05);
+      box(MAT.glass, x + sx, y + 1.78, zf + 1.3, 0.04, 0.6, 0.9); box(MAT.cable, x + sx * 1.12, y + 1.55, zf + 0.78, 0.14, 0.26, 0.08);   // side window, mirror
+      box(MAT.orange, x + sx * 1.005, y + 1.17, zf + 1.02, 0.03, 0.075, 2, 0.11);                                           // the orange line
+      sign(0.84, 0.21, x + sx * 1.008, y + 0.93, zf + 1.32, doorTex, null, true).rotation.y = sx * Math.PI / 2;
+      sign(0.45, 0.15, x + sx * 1.008, y + 0.76, zf + 1.32, logoTex).rotation.y = sx * Math.PI / 2;
+      box(MAT.alu, x + sx * 1.03, y + 1.12, zf + 3.72, 0.05, 0.4, 3.36);                                                    // dropside
+      box(MAT.cable, x + sx * 0.95, y + 1.67, zf + 2.1, 0.07, 1.5, 0.07);                                                   // frame behind the cab
+    }
+    box(MAT.cable, x, y + 2.42, zf + 2.1, 1.97, 0.07, 0.07); box(MAT.cable, x, y + 1.95, zf + 2.1, 1.9, 0.05, 0.05);
+    box(MAT.cable, x, y + 0.66, zf + 3.7, 1.5, 0.3, 3.4); box(MAT.alu, x, y + 0.87, zf + 3.72, 2.1, 0.1, 3.36); box(MAT.alu, x, y + 1.12, zf + 5.38, 2.1, 0.4, 0.05);   // chassis, bed, tailboard
+    box(MAT.tarp, x, y + 1.34, zf + 3.8, 1.96, 0.84, 3); box(MAT.tarp, x - 0.1, y + 1.8, zf + 3.2, 1.5, 0.16, 1.5, 0, 0.05, 0.03);   // the load under its tarpaulin
+    box(MAT.stripe, x - 1.04, y + 0.55, zf + 2.5, 0.12, 0.06, 0.4);                                                         // the yellow step
+    sign(1.3, 0.433, x, y + 1.305, zf + 0.45, logoTex, flat);
+    solids.push(Object.assign(new Slab(x, y + 2.25, zf + 2.1, 2.1, 2, 2.25), { side: true, safe: false }), Object.assign(new Slab(x, y + 1.76, zf + 5.4, 3.3, 2.1, 1.76), { side: true, safe: false }));
   })(c.x + 3.7, c.y, finish.z + 3.6);
   c.z = yz - Y.yard;
   const moving = trays.filter(t => t.rock || t.rust), span = 65 - c.z;   // scenery runs from z = 25 to 40 m past the last slab
@@ -686,7 +709,7 @@ export function buildLevel(scene, logo) {
   for (const m of [drumMesh, drumShadow]) { m.frustumCulled = false; scene.add(m); }
   const dust = (n, x, y, z) => { for (let i = 0; i < n; i++) emit(x + rnd(3.4), y + 0.1 + Math.random() * 0.4, z + rnd(1.4), rnd(6), 1 + Math.random() * 3.5, rnd(4) - 2, 0.5 + Math.random() * 0.4, 0.22, 0.22, i % 2 ? 0x8a877c : 0x6b6a60, 7); };
   const drum = {
-    R: DRUM_R, hw: DRUM_HW, trigZ: gz - 11, stopZ: bz + Math.sqrt(DRUM_R * DRUM_R - (2.55 - DRUM_R) ** 2) + 0.05, camStop: finish.z - 5,
+    R: DRUM_R, hw: DRUM_HW, spawn: checkpoints[checkpoints.length - 1].spawn, trigZ: gz - 11, stopZ: bz + Math.sqrt(DRUM_R * DRUM_R - (2.55 - DRUM_R) ** 2) + 0.05, camStop: finish.z - 5,
     // Flo is far enough down the road: the chocks go and it comes off the gantry
     go() {
       if (drum.state !== 'wait') return;
@@ -766,6 +789,11 @@ export function buildLevel(scene, logo) {
       }
     },
     // put back what fell; with all = true, the pick-ups as well
+    // the chase as it was before the drum came down: the drum on its gantry and every crate back that still has nuts in it or never had any
+    resetChase() {
+      drum.reset();
+      for (const s of crates) if (s.chase) { s.gone = s.picks.length > 0 && s.picks.every(p => p.got); for (const p of s.picks) if (!p.got) p.box = s; }
+    },
     reset(all) {
       for (const s of moving) { s.touch = -1; s.gone = false; s.drop = s.fallV = 0; }
       for (const s of traps) s.reset();
