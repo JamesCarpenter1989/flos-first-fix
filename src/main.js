@@ -143,12 +143,12 @@ function letGo(hop) {
 
 // Losing a life: a fall (a quick dark fade), or a live cable. A shock plays out first, and P.shock says where it has got to:
 // 1 = a pale flash of the screen, 2 = held rigid in the air, flickering between his bones and white-hot, with bolts and sparks, 3 = charred and smoking, 4 = the dark fade.
-// The drum ('flat') leaves him as a pancake on the road for a moment before the fade.
-const SHOCK = 1.5, FLAT = 0.9;   // how long each of those takes
+// The drum ('flat') rolls over him and away down the road, under the camera, leaving him as a pancake to be looked at before the fade.
+const SHOCK = 1.5, FLAT = 2.1;   // how long each of those takes. Of FLAT, the drum hides him for about the first 0.8 s and the fade is the last 0.4 s
 function die(how) {
   if (P.dead || G.over) return;
   P.deaths++; G.lives--; P.spin = P.flip = -1;
-  if (how === 'flat') { P.dead = FLAT; P.flat = true; P.vx = P.vy = P.vz = 0; return; }
+  if (how === 'flat') { P.dead = FLAT; P.flat = true; P.vx = P.vy = P.vz = 0; level.drum.squash(P.x, P.y, P.z); return; }
   if (how !== 'zap') { P.dead = 0.45; return fade(true); }
   P.dead = SHOCK; P.shock = 1;
   if (!CALM) fade(true, true);
@@ -273,15 +273,11 @@ function tick(dt) {
     if (st !== P.shock) { P.shock = st; if (st === 2) fade(false); if (st === 4) fade(true); }
     if (P.flat && P.dead < 0.4) fade(true);
     if (P.dead <= 0) {
-      const caught = P.flat;
+      const chase = P.flat || G.rev;
       P.dead = 0; level.reset();
-      // Caught by the drum: back to the start of the drum chase, with the drum on its gantry again and the crates back. He keeps what he has collected.
-      if (caught) { level.resetChase(); G.rev = false; place(dr.spawn, Math.PI); }
-      else {
-        place(P.safe, G.rev ? Math.PI : undefined);
-        // a fall in the chase: he comes back where he last stood, with the drum set back behind him; from before the drum came down, it is back on its gantry
-        if (G.rev && dr.state !== 'stuck') { if (P.safe.z > dr.trigZ) { G.rev = false; dr.reset(); } else dr.back(P.safe.z); }
-      }
+      // A life lost once the drum is down, to the drum or to a fall: back to the start of the drum chase, with the drum on its gantry again and the crates back. He keeps what he has collected.
+      if (chase) { level.resetChase(); G.rev = false; place(dr.spawn, Math.PI); }
+      else place(P.safe);
       if (G.lives <= 0) { G.over = true; panel('over'); } else fade(false);
     }
   }

@@ -83,18 +83,18 @@ BOT = r"""
     return { tip, stopped_at: [+(P.z - b.cz).toFixed(2), b.gone], lives: G.lives }; };
   // the drum: do nothing once it has come down and it must flatten him, and he comes back at the start of the drum chase (its checkpoint) with the drum back on its gantry.
   // Then run part-way down the road jumping the crates, so the drum smashes them, and stop: flattened again, back at the start again, and the crates are back with their nuts inside. Then on to the van.
-  window.__squash = () => { F.restart({ i: 2, got: '' }); const out = {}; window.__until(() => G.rev, 900); F.sim(250);
+  window.__squash = () => { F.restart({ i: 2, got: '' }); const out = {}; window.__until(() => G.rev, 900); F.sim(340);
     const CC = window.__CC, loose = () => F.level.pickups.filter(p => p.home && p.home.chase && !p.got && !p.box).length, nuts0 = G.nuts;
     out.first = { lives: G.lives, rev: G.rev, drum: D.state, z: +P.z.toFixed(1), start: D.spawn.z };
     window.__nospin = true; window.__until(() => window.__u('road', 2) > 0.5, 2500); window.__nospin = false;
-    const z0 = P.z, l = G.lives, had = G.nuts; let flat = false, smashed = 0, out_of_crates = 0; for (let i = 0; i < 400 && G.lives === l; i++) { F.sim(1); flat = flat || P.flat; smashed = Math.max(smashed, CC.filter(b => b.gone).length); out_of_crates = Math.max(out_of_crates, loose()); } F.sim(70);
+    const z0 = P.z, l = G.lives, had = G.nuts; let flat = false, smashed = 0, out_of_crates = 0; for (let i = 0; i < 400 && G.lives === l; i++) { F.sim(1); flat = flat || P.flat; smashed = Math.max(smashed, CC.filter(b => b.gone).length); out_of_crates = Math.max(out_of_crates, loose()); } F.sim(150);
     out.second = { lives: G.lives, flat, rev: G.rev, drum: D.state, z: [+z0.toFixed(1), +P.z.toFixed(1)], crates_smashed_then_back: [smashed, CC.filter(b => b.gone).length], nuts_out_then_back_in: [out_of_crates, loose()], kept_nuts: [had - nuts0, G.nuts - nuts0] };
     window.__until(() => G.paused, 4000); out.end = window.__st().panel.slice(0, 16) + ', lives ' + G.lives; return out; };
   // caught by the drum, a few frames on: for the picture
   window.__flat = () => { F.restart({ i: 2, got: '' }); window.__until(() => G.rev, 900); for (let i = 0; i < 400 && !P.flat; i++) F.sim(1); F.sim(8); return P.flat; };
-  // a fall in the chase: he comes back on the length of road he fell from, with the drum set back behind him
+  // a fall in the chase: a life, and he is back at the start of the chase with the drum on its gantry, the same as when the drum catches him
   window.__cfall = () => { F.restart({ i: 2, got: '' }); window.__until(() => window.__u('road', 3) > 0.3, 2500); const l = G.lives, z0 = P.z; window.__drop();
-    return { lost: l - G.lives, rev: G.rev, drum: D.state, drum_behind: +(D.z - P.z).toFixed(1), z: [+z0.toFixed(1), +P.z.toFixed(1)] }; };
+    return { lost: l - G.lives, rev: G.rev, drum: D.state, z: [+z0.toFixed(1), +P.z.toFixed(1)], start: D.spawn.z }; };
   // the gold clamp: the wall on the tower's edge stops him, the doorway lets him out along the plank to the ledge, and he can walk back
   window.__clamp = () => { F.restart({ i: 1, got: '' }); const side = F.solids.filter(s => s.side), plank = side[2], ledge = side[3], tw = S.find(s => !s.oneWay && s.maxZ >= plank.maxZ && s.minZ <= plank.minZ), out = {};
     P.x = tw.cx; P.z = tw.maxZ - 1; P.y = tw.top; F.sim(90, () => ({ x: -1 })); out.wall_stops_him = [+(P.x - (tw.cx - tw.hw)).toFixed(2), G.lives];

@@ -226,7 +226,6 @@ const CHASE = [
 ];
 const DRUM_R = 1.7, DRUM_HW = 1.8;                                    // the drum: its radius and half its width
 const DRUM_V = 7.2, DRUM_GAP = 5.5, DRUM_MIN = 6, DRUM_MAX = 9.6;     // it rolls at DRUM_V when it is DRUM_GAP metres behind Flo and 0.35 faster for every metre more, never outside MIN to MAX. He runs at 8.2, so flat out he holds it about 8.4 m behind
-const DRUM_BACK = 16;                                                 // after it gets him, or he falls, it is put back this far behind him
 
 // One geometry from a list of plain boxes: [x, y, z, size x, size y, size z, colour].
 function boxesGeo(list) {
@@ -695,7 +694,7 @@ export function buildLevel(scene, logo) {
   const rnd = k => (Math.random() - 0.5) * k;
 
   // The runaway drum. state: 'wait' = chocked on its gantry, 'drop' = falling off it, 'roll' = after Flo, 'stuck' = jammed under the barrier.
-  // x, z = where it is; y = its underside; v = its speed down the road; rot = how far it has turned; shake = time left of the thump that the camera shows; hold = a pause before it moves off.
+  // x, z = where it is; y = its underside; v = its speed down the road; rot = how far it has turned; shake = time left of the thump that the camera shows; free = it has flattened him and is running away down the road.
   // roadAt(z) = [centre, height, on a real piece] of the road at z, bridged straight across the gaps: the drum flies over those.
   const roadAt = z => {
     for (let i = 0; i < chaseRoad.length; i++) {
@@ -716,9 +715,9 @@ export function buildLevel(scene, logo) {
       Object.assign(drum, { state: 'drop', v: 1.5, vy: 0 });
       for (let k = 0; k < 10; k++) emit(gx + rnd(3), gy + 0.2, gz + rnd(1.4), rnd(5), 2 + Math.random() * 4, rnd(5), 0.8, 0.5, 0.12, k % 2 ? 0x9a6b3a : 0x6e4a26);
     },
-    reset() { Object.assign(drum, { state: 'wait', x: gx, y: gy, z: gz, v: 0, vy: 0, rot: 0, shake: 0, hold: 0 }); },
-    // after it has got him, or he has fallen: it starts again DRUM_BACK metres behind where he comes back, z
-    back(z) { const zz = Math.min(gz - 2, z + DRUM_BACK), [x, y] = roadAt(zz); Object.assign(drum, { state: 'roll', x, y, z: zz, v: 0, vy: 0, shake: 0, hold: 0.6 }); },
+    reset() { Object.assign(drum, { state: 'wait', x: gx, y: gy, z: gz, v: 0, vy: 0, rot: 0, shake: 0, free: false }); },
+    // it has caught him at x, y, z: a thump and a puff of dust, and from here it runs on down the road at full speed, out of the picture under the camera
+    squash(x, y, z) { drum.free = true; drum.shake = 0.4; dust(12, x, y, z); },
     step(dt, pz, px) {
       const d = drum;
       d.shake = Math.max(0, d.shake - dt);
@@ -727,11 +726,8 @@ export function buildLevel(scene, logo) {
         const [x, y] = roadAt(d.z);
         if (d.y <= y) { Object.assign(d, { state: 'roll', x, y, shake: 0.4 }); dust(16, x, y, d.z); }
       } else if (d.state === 'roll') {
-        if (d.hold > 0) d.hold -= dt;
-        else {
-          const want = Math.max(DRUM_MIN, Math.min(DRUM_MAX, DRUM_V + (d.z - pz - DRUM_GAP) * 0.35));
-          d.v += Math.max(-4 * dt, Math.min(4 * dt, want - d.v)); d.z -= d.v * dt; d.rot -= d.v * dt / DRUM_R;
-        }
+        const want = d.free ? DRUM_MAX : Math.max(DRUM_MIN, Math.min(DRUM_MAX, DRUM_V + (d.z - pz - DRUM_GAP) * 0.35)), acc = (d.free ? 9 : 4) * dt;
+        d.v += Math.max(-acc, Math.min(acc, want - d.v)); d.z -= d.v * dt; d.rot -= d.v * dt / DRUM_R;
         const [x, y, on] = roadAt(d.z), tx = Math.max(x - 0.5, Math.min(x + 0.5, px));   // it leans a little towards the side of the road he is on
         d.y = y; d.x += Math.max(-2.5 * dt, Math.min(2.5 * dt, tx - d.x));
         // any crate he left standing goes to splinters; the nuts inside stay where they were, for another go
