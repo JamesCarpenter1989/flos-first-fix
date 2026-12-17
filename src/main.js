@@ -10,7 +10,13 @@ const $ = id => document.getElementById(id);
 const TEST = location.hash === '#test';
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches;   // no flicker, shake or screen flash for people who have asked their device for less motion
 
-if (LOGO) $('tab').innerHTML = '<img alt="Armaflo" src="' + LOGO + '">';
+// The real Armaflo logo (assets/armaflo-logo.svg, put in by the build) goes on the start screen's tab and on the tee of the fox drawn there, in place of the lettering.
+if (LOGO) {
+  $('tab').innerHTML = '<img alt="Armaflo" src="' + LOGO + '">';
+  const t = $('teeText'), im = document.createElementNS('http://www.w3.org/2000/svg', 'image');
+  for (const [k, v] of [['href', LOGO], ['x', -21], ['y', 8], ['width', 42], ['height', 11]]) im.setAttribute(k, v);
+  if (t) t.parentNode.replaceChild(im, t);
+}
 if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
 addEventListener('pointerdown', e => { if (e.pointerType === 'touch') document.body.classList.add('touch'); }, true);
 
