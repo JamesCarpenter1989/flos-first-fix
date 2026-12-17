@@ -130,6 +130,7 @@ with sync_playwright() as p:
     logs = []
     pg.on('console', lambda m: logs.append(m.text) if m.type in ('error', 'warning') and 'ReadPixels' not in m.text else None)
     pg.on('pageerror', lambda e: logs.append('PAGEERROR ' + str(e)))
+    failed = set(); pg.on('requestfailed', lambda r: failed.add(r.url.split('?')[0]))   # the font is fetched from Google, which the test blocks: that one is expected
     pg.route('**/*', lambda r: r.continue_() if r.request.url.startswith(HOME) else r.abort())
     def load(again=True):
         pg.reload(wait_until='domcontentloaded') if again else pg.goto(HOME + 'index.html#test', wait_until='domcontentloaded')
@@ -235,10 +236,101 @@ with sync_playwright() as p:
         for fps, n in seq: pg.evaluate('for (let i = 0; i < %d; i++) __flo.pace(1 / %d)' % (n, fps))
         r = pg.evaluate('__flo.perf()'); return [r['prI'], r['prLock'], round(r['ratio'], 2), round(1 / r['ft'])]
     pace = {'steady_60': paced([(60, 300)]), 'slow_then_fine': paced([(30, 90), (58, 300)]), 'still_slow_twice': paced([(30, 90), (40, 600)]), 'held_at_30': paced([(30, 500)])}
-    print(json.dumps({'frames': frames, 'run': run, 'end': end, 'info': info, 'crates_smashed': crates, 'depot': depot, 'sweep_rel_lives_nuts_checkpoint': sweep, 'bridges_tap_jd_lives_nuts_washers_time_checkpoint': bridges,
+    # ---- gamepad. The browser's list of pads is replaced by the test's: a made-up Xbox pad, and a "ghost" (a device that only looks like a pad: sticks stuck hard over, no buttons), which must never do anything. ----
+    PAD = r"""
+(() => { const F = window.__flo, P = F.P, G = F.G, mk = (id, index) => ({ connected: true, mapping: 'standard', id, index, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) });
+  const pad = window.__pad = mk('Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', 0), ghost = window.__ghost = mk('uinput-fpc', 3);
+  ghost.axes = [-1, -1, 0, 0]; window.__buzz = [];
+  pad.vibrationActuator = { playEffect(kind, o) { window.__buzz.push([kind, o.duration, o.strongMagnitude, o.weakMagnitude]); return Promise.resolve('complete'); } };
+  window.__pads = [];
+  Object.defineProperty(navigator, 'getGamepads', { value: () => window.__pads, configurable: true });
+  const btn = window.__btn = (i, d) => { const b = pad.buttons[i]; b.pressed = !!d; b.value = d ? 1 : 0; };
+  window.__up = () => { for (let i = 0; i < 17; i++) btn(i, 0); pad.axes[0] = pad.axes[1] = 0; };
+  // press button i for one look, then let it go for one look: one press as the game sees it
+  window.__press = i => { btn(i, 1); F.real(1); btn(i, 0); F.real(1); };
+  window.__sel = () => { const s = document.querySelector('.sel'); return s ? s.id : ''; };
+  // The usual bot, playing through the pad: the stick is the left stick, a jump is a press of A (kept down while the bot would hold it, let go after landing so the next press is a new one,
+  // and let go for a frame first if it is still down), a spin is X pressed over and over, Grab is RB held.
+  let a = 0, want = false, sp = 0;
+  window.__padBot = () => { const c = window.__bot();
+    pad.axes[0] = c.x || 0; pad.axes[1] = -(c.y || 0);
+    if (c.jump) want = true;
+    if (want) { if (a > 0) a = 0; else { a = 1; want = false; } }
+    else if (a > 0) { a++; if ((!c.held && a > 3) || (P.grounded && a > 6)) a = 0; }
+    btn(0, a > 0);
+    sp = c.spin ? sp + 1 : 0; btn(2, sp > 0 && (sp - 1) % 6 < 3);
+    btn(5, !!c.grab); };
+  window.__padRun = max => { let i = 0; for (; i < max && !G.paused; i++) F.real(1, window.__padBot); window.__up(); return i; };
+})()
+"""
+    cls = "document.body.classList.contains('pad')"
+    pg.evaluate('localStorage.clear()'); load(); pg.evaluate(BOT); pg.evaluate(PAD); pg.wait_for_timeout(700)
+    pad = {}
+    pad['ghost_only_device_running_padclass_tip'] = pg.evaluate("(() => { __pads = [__ghost]; __flo.real(8); return [__flo.input.device, __flo.isRunning(), %s, document.getElementById('padTip').hidden]; })()" % cls)
+    # B wakes the pad on the start screen (the tip and the outline show, nothing starts); then A plays
+    pad['start_B_device_running_tip_outlined'] = pg.evaluate("(() => { __pads = [__ghost, __pad]; __press(1); return [__flo.input.device, __flo.isRunning(), document.getElementById('padTip').textContent, __sel()]; })()")
+    pg.screenshot(path=ROOT + '/test/padstart.png')
+    pad['start_A_running_padclass_help'] = pg.evaluate("(() => { __press(0); return [__flo.isRunning(), %s, document.getElementById('keys').textContent, document.getElementById('keys').className, getComputedStyle(document.getElementById('touch')).transitionProperty]; })()" % cls)
+    # the sound: started from the pad it may be asleep (no tap yet), and the note says so; a real key press wakes it, and the note stays away when the pad is picked up again
+    pg.evaluate('__flo.shot()'); snd2 = [pg.evaluate('__flo.S.awake'), pg.evaluate('document.getElementById("snd").hidden')]
+    pg.keyboard.press('ArrowLeft'); pg.wait_for_timeout(300); pg.evaluate('__flo.shot()'); snd2 += [pg.evaluate('__flo.input.device'), pg.evaluate('__flo.S.awake'), pg.evaluate('document.getElementById("snd").hidden')]
+    pg.evaluate('__press(3); __flo.shot()'); snd2 += [pg.evaluate('__flo.input.device'), pg.evaluate('document.getElementById("snd").hidden')]
+    pad['sound_awake_notehidden__key_awake_notehidden__pad_notehidden'] = snd2
+    # this Chrome lets the sound start without a tap, so the note is checked by telling the game the sound is asleep: it shows; awake again, it goes
+    pg.evaluate("Object.defineProperty(__flo.S, 'awake', { get: () => window.__asleep ? false : true, configurable: true }); window.__asleep = true; __flo.shot()"); note = [pg.evaluate('document.getElementById("snd").hidden'), pg.evaluate('document.getElementById("snd").textContent')]
+    pg.screenshot(path=ROOT + '/test/padnote.png'); pg.evaluate('window.__asleep = false; __flo.shot()'); note.append(pg.evaluate('document.getElementById("snd").hidden')); pad['note_when_asleep_hidden_text_then_hidden'] = note
+    # the words on screen for each make of pad, then for touch
+    pad['words'] = pg.evaluate("""(() => { const out = {}, id0 = __pad.id, say = () => __flo.words('{move} · {jump} · {spin} · {grab} · {down}');
+      for (const id of [id0, 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)', 'Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)', 'Generic USB Joystick']) { __pad.id = id; __press(3); out[id.slice(0, 14)] = say(); }
+      __pad.id = id0; __press(3); out.first_message = (__flo.restart(), __flo.real(6), document.getElementById('toast').textContent); return out; })()""")
+    # the stick: nothing near the middle, full by nine tenths out, and the D-pad
+    pad['stick_x_y'] = pg.evaluate("""[[0.15, 0.1], [0, -1], [0.9, 0], [0.5, 0], [-1, 1]].map(([x, y]) => { __pad.axes[0] = x; __pad.axes[1] = y; __flo.input.poll(); return [+__flo.input.x.toFixed(2), +__flo.input.y.toFixed(2)]; })
+      .concat([[12, 0, 1], [13, 0, -1], [14, -1, 0], [15, 1, 0]].map(([b]) => { __up(); __btn(b, 1); __flo.input.poll(); const r = [__flo.input.x, __flo.input.y]; __up(); return r; }))""")
+    # the whole level played through the pad, from the gate
+    pg.evaluate('__flo.restart(); __up()'); pframes = pg.evaluate('__padRun(14000)'); pst = pg.evaluate('__st()')
+    pad['whole_level'] = {'frames': pframes, 'deaths': pst['deaths'], 'lives': pst['lives'], 'nuts': pst['nuts'], 'washers': pst['washers'], 'time': pst['time'], 'panel': pst['panel'][:16]}
+    # the finish card with the pad: its main button is outlined; A pressed at once does nothing (it may be a jump being hammered), A after a moment plays again
+    win = [pg.evaluate('__sel()')]; pg.evaluate('__press(0)'); win.append(pg.evaluate('__flo.G.paused')); pg.wait_for_timeout(700); pg.evaluate('__press(0)'); win += [pg.evaluate('__flo.G.paused'), pg.evaluate('+__flo.P.z.toFixed(1)')]
+    pad['win_outlined_stillup_afterA_paused_z'] = win
+    # pause: Start pauses; a stick already held over does not move the outline; right, right, right goes round the three buttons; A on the sound button switches it; B carries on; Start, Start pauses and carries on
+    pg.evaluate('__flo.restart(); __pad.axes[1] = -1; __flo.real(40)')
+    pz = [pg.evaluate('__flo.G.paused')]; pg.evaluate('__press(9)'); pz += [pg.evaluate('__flo.G.paused'), pg.evaluate('document.getElementById("pTitle").textContent'), pg.evaluate('__sel()')]
+    pg.evaluate('__flo.real(3)'); pz.append(pg.evaluate('__sel()')); pg.evaluate('__up(); __flo.real(2)')
+    order = []
+    for _ in range(3): pg.evaluate('__press(15)'); order.append(pg.evaluate('__sel()'))
+    pg.evaluate('__pad.axes[0] = -1; __flo.real(2); __up(); __flo.real(1)'); order.append(pg.evaluate('__sel()'))   # the stick pushed left: back one
+    pg.screenshot(path=ROOT + '/test/padpause.png'); shots.append(ROOT + '/test/padpause.png')
+    pg.wait_for_timeout(700); son = [pg.evaluate('__flo.S.on')]; pg.evaluate('__press(0)'); son += [pg.evaluate('__flo.S.on'), pg.evaluate('document.getElementById("pSound").textContent'), pg.evaluate('__flo.G.paused')]; pg.evaluate('__press(0)'); son.append(pg.evaluate('__flo.S.on'))
+    pg.evaluate('__press(1)'); back = [pg.evaluate('__flo.G.paused'), pg.evaluate('__sel()')]
+    pg.evaluate('__press(9)'); pg.wait_for_timeout(700); back.append(pg.evaluate('__flo.G.paused')); pg.evaluate('__press(9)'); back.append(pg.evaluate('__flo.G.paused'))
+    pad['pause'] = {'before_after_title_outlined': pz, 'right_right_right_left': order, 'sound_button_on_off_label_stillpaused_on': son, 'B_resumes_paused_outline__start_start': back}
+    # A during play is a jump and X a spin, each once per press; RB held is Grab
+    pg.evaluate('__flo.restart(); __flo.real(5)')
+    pad['buttons_jump_spin_grab'] = pg.evaluate("(() => { const P = __flo.P, o = []; __btn(0, 1); __flo.real(3); o.push(!P.grounded && P.jumps === 1); __flo.real(60); o.push(P.grounded); __up(); __flo.real(2); __btn(2, 1); __flo.real(2); o.push(P.spin >= 0); __flo.real(60); o.push(P.spin < 0); __up(); __btn(5, 1); __flo.input.poll(); o.push(__flo.input.grab); __up(); __btn(7, 1); __flo.input.poll(); o.push(__flo.input.grab); __up(); __flo.input.poll(); o.push(__flo.input.grab); return o; })()")
+    # a game picture with the pad in use: no on-screen stick or buttons, and the pad's help line
+    pg.evaluate('__flo.restart(); __pad.axes[1] = -1; __flo.real(50); __up(); __flo.shot()'); pg.wait_for_timeout(400); pg.screenshot(path=ROOT + '/test/padplay.png'); shots.append(ROOT + '/test/padplay.png')
+    pad['touch_controls_opacity'] = pg.evaluate("getComputedStyle(document.getElementById('touch')).opacity")
+    # the buzz: a shock, a fall and the drum each buzz the pad; with a thumb back on the screen nothing buzzes
+    pad['buzz_in_whole_level'] = pg.evaluate('__buzz.splice(0)')   # the drum landing and jamming at the barrier
+    pg.evaluate("(() => { const s = __SP[0], P = __flo.P; __flo.restart({ i: 1, got: '', test: 1 }); __press(3); for (let n = 0; n < 400 && !s.live; n++) __flo.real(1); P.x = s.x; P.z = s.z; P.y = s.y + 0.02; __flo.real(120); })()")
+    buzz = [pg.evaluate('__buzz.splice(0)')]
+    pg.evaluate("(() => { const P = __flo.P, d = P.deaths; __flo.restart(); __press(3); P.x += 30; P.grounded = false; for (let i = 0; i < 600 && P.deaths === d; i++) __flo.real(1); __flo.real(40); })()"); buzz.append(pg.evaluate('__buzz.splice(0)'))
+    pg.evaluate("(() => { __flo.restart({ i: 2, got: '', test: 1 }); __press(3); __pad.axes[1] = -1; for (let i = 0; i < 900 && !__flo.G.rev; i++) __flo.real(1); __up(); __flo.real(340); })()"); buzz.append(pg.evaluate('__buzz.splice(0)'))
+    pad['buzz_shock_fall_drum'] = buzz
+    # the pad goes away in the middle of play: the game pauses and the on-screen controls come back; a touch does the same without a pause
+    pg.evaluate('__flo.restart(); __press(3); __flo.real(10)'); lost = [pg.evaluate(cls), pg.evaluate('__flo.G.paused')]; pg.evaluate('__pads = [__ghost]; __flo.real(2)'); lost += [pg.evaluate(cls), pg.evaluate('__flo.G.paused'), pg.evaluate('__flo.input.device')]
+    pg.evaluate('__pads = [__ghost, __pad]; __flo.panel(); __press(3)'); lost.append(pg.evaluate(cls)); pg.touchscreen.tap(300, 200); lost += [pg.evaluate(cls), pg.evaluate('__flo.input.device'), pg.evaluate('__flo.G.paused')]
+    pad['lost_padclass_paused__gone__back_then_touch'] = lost
+    # the ghost on its own, during play: Flo must not move
+    pad['ghost_in_play_moved'] = pg.evaluate("(() => { __pads = [__ghost]; __flo.restart(); const x = __flo.P.x, z = __flo.P.z; __flo.real(60); return [+(__flo.P.x - x).toFixed(2), +(__flo.P.z - z).toFixed(2), __flo.input.device]; })()")
+    # the page for GitHub Pages: the same game, with the manifest and icons beside it
+    site = {'files': sorted(os.listdir(ROOT + '/dist/site')), 'manifest': json.load(open(ROOT + '/dist/site/manifest.webmanifest'))['icons'], 'icon_sizes': {f: Image.open(ROOT + '/dist/site/' + f).size for f in os.listdir(ROOT + '/dist/site') if f.endswith('.png')}}
+    pg.goto(HOME + 'site/index.html#test', wait_until='domcontentloaded'); pg.wait_for_function('window.__flo', timeout=15000)
+    site['page'] = pg.evaluate("[!!document.querySelector('link[rel=manifest]'), !!document.querySelector('link[rel=icon]'), !!document.querySelector('link[rel=apple-touch-icon]'), __flo.level.count]")
+    print(json.dumps({'frames': frames, 'run': run, 'gamepad': pad, 'pages_site': site, 'end': end, 'info': info, 'crates_smashed': crates, 'depot': depot, 'sweep_rel_lives_nuts_checkpoint': sweep, 'bridges_tap_jd_lives_nuts_washers_time_checkpoint': bridges,
                       'chase_late_je_nospin_lives_nuts_washers_time_nearest': chase, 'squash': squash, 'chase_fall': cfall, 'clamp': clamp, 'best_hidden_text': best, 'zap_kind_live_dark': zap, 'crate': crate, 'shock': shock, 'sway_lives_deaths_paused': sway,
                       'old_save_skip_button_then_start_at': old, 'sound_audit_peak_level_above400': audit, 'sounds_too_quiet': quiet, 'sounds_too_loud': loud, 'sounds_never_asked_for': missing, 'heard_in_clean_run': clean, 'heard_in_all': heard, 'sound_button': snd, 'pace_step_locked_ratio_fps': pace, 'hot_reach_button_glow': hot, 'checkpoint': cp, 'hang': hang, 'thumb_jumpHeld_grab_jumped': thumb, 'lives_deaths_paused': lives,
-                      'over': over, 'after_try_again': again, 'logs': logs[:12]}, indent=1))
+                      'over': over, 'after_try_again': again, 'failed_requests': sorted(failed), 'logs': sorted(set(logs))[:12]}, indent=1))
     b.close()
 def sheet(files, cols, name, w=W, h=H):
     im = Image.new('RGB', (w * cols, h * -(-len(files) // cols)))

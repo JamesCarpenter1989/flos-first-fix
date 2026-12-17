@@ -56,7 +56,7 @@ scene.add(shadow);
 const input = createInput();
 const S = createSound();
 // things that happen out on the course and make a sound (the drum landing or jamming, a crate it smashes, a rod snapping, rusty tray dropping away): quieter the further off they are
-level.listen((name, z) => { const v = Math.max(0, 1 - Math.abs(P.z - z) / 70); if (v > 0) S.play(name, name === 'smash' ? 0.25 + 0.5 * v : undefined); });
+level.listen((name, z) => { const v = Math.max(0, 1 - Math.abs(P.z - z) / 70); if (v > 0) S.play(name, name === 'smash' ? 0.25 + 0.5 * v : undefined); if (name === 'thump' || name === 'jam') input.rumble(300, 0.8 * v, 0.4 * v); });
 // the swirl round Flo as he spins: two arcs of light
 const swirlMat = new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0, depthWrite: false, fog: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
 const swirl = new THREE.Group(), arcGeo = new THREE.RingGeometry(0.72, 1.02, 14, 1, 0, 2.1);
@@ -166,9 +166,10 @@ function die(how) {
   if (P.dead || G.over) return;
   P.deaths++; G.lives--; P.spin = P.flip = -1;
   pulse(hud.Lives, 1.5, 500);
-  if (how === 'flat') { P.dead = FLAT; P.flat = true; P.vx = P.vy = P.vz = 0; level.drum.squash(P.x, P.y, P.z); S.play('squash'); return; }
-  if (how !== 'zap') { P.dead = 0.45; if (!P.fell) S.play('fall'); return fade(true); }
-  P.dead = SHOCK; P.shock = 1; S.play('shock');
+  // a pad that can buzz does: a thud for the drum, a short knock for a fall, a long fizz for a shock
+  if (how === 'flat') { P.dead = FLAT; P.flat = true; P.vx = P.vy = P.vz = 0; level.drum.squash(P.x, P.y, P.z); S.play('squash'); input.rumble(450, 1, 0.6); return; }
+  if (how !== 'zap') { P.dead = 0.45; if (!P.fell) S.play('fall'); input.rumble(160, 0.5, 0.4); return fade(true); }
+  P.dead = SHOCK; P.shock = 1; S.play('shock'); input.rumble(800, 0.4, 1);
   if (!CALM) fade(true, true);
 }
 
@@ -177,6 +178,7 @@ function tick(dt) {
   level.step(P.t, dt, P.z, P.x);
   input.poll();
   if (input.takeRestart()) return restart(G.cp);
+  if (input.takePause() | input.takeLost()) return panel('pause');   // Start on the pad, or the pad has gone (switched off, flat, out of range): the game waits
   const free = !P.dead && !P.won && !G.over;
   if (free) G.time += dt;
   // In the drum chase the camera faces Flo, so the stick is turned round: down runs towards the screen, and left and right stay left and right as seen.
@@ -394,11 +396,21 @@ function drawHud() {
   if (shown.Gold !== G.clamp) { shown.Gold = G.clamp; hud.Gold.hidden = !G.clamp; }
   const hot = P.reach && !input.grab;   // the Grab button lights up while pressing it would catch a bar
   if (shown.hot !== hot) { shown.hot = hot; $('bGrab').classList.toggle('hot', hot); }
+  // Started from a gamepad, the sound may still be waiting: most browsers only let a page make sound after a tap or a key press, and some do not count a pad's buttons. A note says so for a while.
+  const mute = running && input.device === 'pad' && S.on && !S.awake;
+  if (mute && !muteAt) muteAt = performance.now();
+  const note = mute && performance.now() - muteAt < 15000;
+  if (shown.note !== note) { shown.note = note; $('snd').hidden = !note; }
 }
+let muteAt = 0;
 let toastTimer = 0;
-// {grab} and the like become the words for the controls in use: [touch, keyboard]
-const WORDS = { grab: ['Grab', 'G'], spin: ['Spin', 'E'], jump: ['Tap Jump', 'Press Space'], move: ['Left thumb', 'Arrow keys'], down: ['Pull the stick down', 'Hold the down arrow'] };
-function toast(msg, ms) { const t = $('toast'), key = document.body.classList.contains('touch') ? 0 : 1; t.textContent = msg.replace(/\{(\w+)\}/g, (m, w) => WORDS[w][key]); t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 1800); }
+// {grab} and the like become the words for the controls in use: [touch, keyboard, gamepad]. A pad's own names for its buttons go in where the {0}, {1} and {2} are.
+const WORDS = { grab: ['Grab', 'G', '{2}'], spin: ['Spin', 'E', '{1}'], jump: ['Tap Jump', 'Press Space', 'Press {0}'], move: ['Left thumb', 'Arrow keys', 'Left stick'], down: ['Pull the stick down', 'Hold the down arrow', 'Pull the stick down'] };
+// what the pad in use calls its buttons: [jump, spin, grab, pause], going by the name the pad gives itself. Anything unknown is taken to be lettered like an Xbox pad, as most are.
+const PADS = [[/playstation|dualsense|dualshock|sony|054c/i, ['Cross', 'Square', 'R1', 'Options']], [/xbox|xinput|045e/i, ['A', 'X', 'RB', 'Menu']], [/nintendo|joy-con|pro controller|057e/i, ['B', 'Y', 'R', '+']], [/./, ['A', 'X', 'RB', 'Start']]];
+const padNames = () => { const id = input.pad.id || 'pad'; return PADS.find(p => p[0].test(id))[1]; };
+const words = msg => { const key = input.device === 'pad' ? 2 : document.body.classList.contains('touch') ? 0 : 1, n = padNames(); return msg.replace(/\{([a-z]+)\}/g, (m, w) => WORDS[w][key]).replace(/\{(\d)\}/g, (m, i) => n[i]); };
+function toast(msg, ms) { const t = $('toast'); t.textContent = words(msg); t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), ms || 1800); }
 // the best time and the most nuts of any finished run are kept for the start screen, and a finished run clears the saved checkpoint
 function saveBest() {
   try {
@@ -413,8 +425,8 @@ function fade(on, zap) { $('fade').classList.toggle('zap', !!zap); $('fade').cla
 let panelKind = '';
 function panel(kind) {
   panelKind = kind || ''; G.paused = !!kind; input.enabled = running && !kind; S.hush(!!kind);
-  $('panel').hidden = !kind;
-  if (!kind) { input.takeJump(); input.takeSpin(); last = performance.now(); settle = Math.max(settle, 1); return; }
+  $('panel').hidden = !kind; cardAt = performance.now();
+  if (!kind) { input.takeJump(); input.takeSpin(); input.takePause(); mark(0); last = performance.now(); settle = Math.max(settle, 1); return; }
   const stats = 'Hex nuts ' + G.nuts + ' of ' + level.count[0] + ' · Washers ' + G.washers + ' of ' + level.count[1] + (G.clamp ? ' · Gold beam clamp' : '') + ' · Time ' + clock();
   const [title, text, main, alt] = {
     pause: ['Paused', level.sections[G.sec].name + ' · ' + stats, 'Resume', 'Restart level'],
@@ -426,9 +438,45 @@ function panel(kind) {
   // the pause card says how smoothly this device is running the game, so it can be reported
   $('pPerf').hidden = kind !== 'pause';
   $('pPerf').textContent = 'Running at ' + Math.round(1 / ft) + ' frames a second' + (prI ? ', with the picture at ' + Math.round(PR_STEPS[prI] * 100) + '% sharpness to keep it smooth' : '');
-  drawHud();
+  drawHud(); mark(0);
   if (!document.body.classList.contains('touch')) $('pMain').focus();
 }
+// ---- a gamepad on the start screen and on the cards ----
+// The stick or the D-pad moves a white outline from button to button, the bottom button (A) presses the outlined one, Start does the main one, and on the pause card B or Start carries on.
+let sel = 0, cardAt = 0;
+const menuBtns = () => (running ? ['pMain', 'pAlt', 'pSound'] : ['play', 'playCp']).map($).filter(b => !b.hidden);
+function mark(i) {
+  for (const b of document.querySelectorAll('.sel')) b.classList.remove('sel');
+  const bs = menuBtns();
+  sel = ((i % bs.length) + bs.length) % bs.length;
+  if (input.device === 'pad' && (!running || G.paused)) bs[sel].classList.add('sel');
+}
+function menuPad() {
+  const acts = input.scan();
+  input.takeLost();
+  if (input.takeHit() && running) S.start();
+  for (const a of acts) {
+    if (a === 'next' || a === 'prev') { mark(sel + (a === 'next' ? 1 : -1)); continue; }
+    if (performance.now() - cardAt < CARD_WAIT) continue;   // a button being hammered as a card comes up does not press the card's buttons
+    if (a === 'back') { if (panelKind === 'pause') panel(); else continue; }
+    else if (a === 'start' && panelKind === 'pause') panel();
+    else menuBtns()[a === 'start' ? 0 : sel].click();
+    break;
+  }
+}
+const CARD_WAIT = 600;
+// The controls in use have changed. With a pad: its words go on the help line, which shows again for a while, the on-screen stick and buttons hide, and the buttons on a card get their outline.
+const keysText = $('keys').textContent;
+let padHelp = 0;
+input.onDevice = d => {
+  const pad = d === 'pad';
+  document.body.classList.toggle('pad', pad);
+  $('keys').textContent = pad ? words('Left stick or D-pad to move · {0} to jump, again in the air for a double jump · Hold {2} to grab a trapeze · {1} to spin · {3} to pause') : keysText;
+  $('padTip').textContent = pad ? words('Gamepad ready · {0} to play') : '';
+  $('padTip').hidden = !pad;
+  if (pad) { $('keys').classList.remove('off'); clearTimeout(padHelp); padHelp = setTimeout(() => $('keys').classList.add('off'), running ? 9000 : 6e5); }
+  mark(sel);
+};
 $('pMain').addEventListener('click', () => { S.play('click'); if (panelKind === 'pause') panel(); else restart(panelKind === 'over' ? G.cp : null); });
 $('pAlt').addEventListener('click', () => { S.play('click'); restart(); });
 // sound on and off: the button on every card, or M. The choice is kept on the device.
@@ -473,7 +521,9 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000 || 0, dt = Math.min(raw, 0.05);
   last = now;
-  if (document.hidden || G.paused) return;
+  if (document.hidden) return;
+  if (G.paused) return menuPad();
+  if (input.takeHit()) S.start();   // a button on the pad: wake the sound, if this browser counts that as a tap
   pace(raw);
   const n = dt > 1 / 50 ? 2 : 1;
   for (let i = 0; i < n && !G.paused; i++) tick(dt / n);
@@ -484,9 +534,12 @@ function begin(cp) {
   running = true; input.enabled = true;
   $('start').style.display = 'none'; document.body.classList.add('play');
   if (cp) restart(cp); else place(level.spawn, 0);
-  setTimeout(() => $('keys').classList.add('off'), 12000);
+  clearTimeout(padHelp); setTimeout(() => $('keys').classList.add('off'), 12000); mark(0);
   if (!TEST) { last = performance.now(); requestAnimationFrame(frame); }
 }
+// before the game starts, the start screen listens for a gamepad
+function lobby() { if (running) return; requestAnimationFrame(lobby); menuPad(); }
+if (!TEST) lobby();
 // a checkpoint reached on an earlier visit can be started from
 let savedCp = null;
 try {
@@ -524,5 +577,8 @@ if (TEST) {
     sim(n, bot) { for (let i = 0; i < n && !G.paused; i++) { const c = bot ? bot() : {}; input.sim = c; if (c.jump) input.press('jump'); if (c.spin) input.press('spin'); tick(1 / 60); } },
     shot() { snapCam = true; draw(1); },
     play(n, bot) { for (let i = 0; i < n; i++) { this.sim(1, bot); draw(1 / 60); } },   // n frames drawn one by one, so the camera moves as it does in play
+    // n frames as the real loop runs them, reading the real controls (the test's made-up gamepad) and not a bot: f sets the pad's buttons and stick before each frame
+    real(n, f) { input.sim = null; for (let i = 0; i < n; i++) { if (f) f(i); if (!running || G.paused) menuPad(); else { if (input.takeHit()) S.start(); tick(1 / 60); } } },
+    words, isRunning: () => running,
   };
 }

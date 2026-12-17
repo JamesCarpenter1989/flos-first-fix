@@ -124,6 +124,7 @@ export function createSound(given) {
   const S = {
     names: Object.keys(FX),
     get on() { return on; },
+    get awake() { return !!ctx && ctx.state === 'running'; },   // it is making sound (a browser keeps it asleep until a tap or a key press)
     // call from a tap or a key press: makes the sound system, or wakes it
     start() {
       const AC = window.AudioContext || window.webkitAudioContext;

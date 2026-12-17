@@ -6,6 +6,7 @@
 <meta name="claude:search" content="Flo's First Fix is a 3D platform game that runs in the browser. You steer Flo, an orange fox in a blue Armaflo t-shirt, through an overgrown depot: along tilting cable tray, swinging from channel trapezes, crossing wire basket bridges, jumping sparking cables and smashing crates, then running from a runaway cable drum to the Armaflo van. Collect 120 hex nuts, 12 washers and a hidden gold beam clamp. It plays in landscape on a phone with an on-screen thumb stick and buttons, or on a laptop with the keyboard, and has sound effects that can be turned off.">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<!--ICONS-->
 <style>
 /* Armaflo brand: Inter 400/600, Blue #024892, Light Blue #005CA9, Dark Blue #000421, Orange #ED721A, Sky #C0D1E4 */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -34,6 +35,13 @@ body.play #hud{display:block}
 @media (max-width:620px){.hc{top:calc(66px + env(safe-area-inset-top))}}
 #keys{position:fixed;bottom:14px;left:3vw;right:3vw;width:fit-content;margin:0 auto;text-align:center;transition:opacity .6s;pointer-events:none}
 #keys.off,body.touch #keys{opacity:0}
+/* a gamepad in use: the help line shows the pad's buttons, the on-screen stick and buttons fade out (a touch brings them back), and the button a card would press has a white outline */
+body.pad #keys:not(.off){opacity:1}
+#touch{transition:opacity .3s}
+body.pad #touch{opacity:0}
+.sel{outline:3px solid #fff;outline-offset:3px}
+#snd{position:fixed;top:calc(128px + env(safe-area-inset-top));left:14px;right:14px;text-align:center;pointer-events:none}
+@media (orientation:portrait){#snd{top:calc(172px + env(safe-area-inset-top))}}
 #rot{display:none;position:fixed;top:calc(128px + env(safe-area-inset-top));left:14px;right:14px;text-align:center;pointer-events:none}
 #touch{display:none}
 body.touch #touch{display:block}
@@ -50,6 +58,7 @@ body.touch #touch{display:block}
 /* messages sit at the bottom, between the stick and the buttons, so they never cover the course ahead */
 #toast{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom));left:0;right:0;width:fit-content;margin:0 auto;max-width:max(230px,calc(100vw - 390px));text-align:center;font-weight:600;font-size:14px;line-height:1.3;padding:7px 14px;opacity:0;transition:opacity .25s;pointer-events:none}
 body:not(.touch) #toast{bottom:52px;max-width:92vw}
+body.pad #toast{bottom:calc(52px + env(safe-area-inset-bottom));max-width:92vw}
 #toast.on{opacity:1}
 #fade{position:fixed;inset:0;background:#000421;opacity:0;transition:opacity .25s;pointer-events:none}
 #fade.on{opacity:1}
@@ -98,6 +107,7 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
   </div>
 </div>
 <div id="rot"><span class="pill">Turn your phone sideways for the best view</span></div>
+<div id="snd" hidden><span class="pill">No sound yet: tap the screen or press a key once</span></div>
 <div id="keys" class="pill">Arrow keys or W A S D to move · Space to jump, again in the air for a double jump · Hold G to grab a trapeze · E to spin · P to pause · R to restart · M for sound</div>
 <div id="touch">
   <div id="stickZone"></div>
@@ -164,6 +174,7 @@ h2{margin:0;font-weight:600;font-size:26px;line-height:1.1}
     <p class="sub">The jungle took the depot. Flo's taking it back, one trapeze at a time.</p>
     <div class="row"><button id="play" autofocus>Play</button><span class="lvl">Level 1 – Overgrown depot</span></div>
     <div class="row"><button class="go alt sm" id="playCp" hidden></button></div>
+    <p class="sub s2" id="padTip" hidden></p>
   </div>
   <div id="foot"><span id="best" hidden></span><span>Supply certainty during first-fix M&amp;E</span></div>
 </div>
